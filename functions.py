@@ -1,6 +1,6 @@
 import json
 from difflib import get_close_matches
-from typing import Optional, NoReturn
+from typing import Optional
 from random import getrandbits
 
 import telebot
@@ -78,7 +78,7 @@ def get_mention(bot: telebot.TeleBot, user_id: int) -> Optional[str]:
         return None
 
 
-def notify_followers(bot: telebot.TeleBot, message: str) -> NoReturn:
+def notify_followers(bot: telebot.TeleBot, message: str) -> None:
     followers = []
 
     try:

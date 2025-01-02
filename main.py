@@ -1,7 +1,7 @@
 import time
 import threading
 import sys
-from typing import NoReturn, Optional
+from typing import Optional
 from random import choice
 from difflib import get_close_matches
 
@@ -40,7 +40,7 @@ def schedule_run_continuously(interval=60) -> threading.Event:
 
 
 @repeat(every().day.at("06:00", "utc"))
-def process_day() -> NoReturn:
+def process_day() -> None:
     birthday.check_birthday(bot)
     new_year.check_new_year(bot)
 
@@ -65,7 +65,7 @@ kao = Kaomoji()
 
 
 @bot.message_handler(commands=['try'])
-def try_command(message: telebot.types.Message) -> NoReturn:
+def try_command(message: telebot.types.Message) -> None:
     action = message.text.split(' ', 1)[1] if len(message.text.split(' ', 1)) > 1 else None
     username = message.from_user.username if message.from_user.username else 'unknown'
 
@@ -84,7 +84,7 @@ def try_command(message: telebot.types.Message) -> NoReturn:
 
 
 @bot.message_handler(commands=['follow'], chat_types=['private'])
-def follow_command(message: telebot.types.Message) -> NoReturn:
+def follow_command(message: telebot.types.Message) -> None:
     user_id = str(message.from_user.id)
     response = functions.follow_notifications(user_id)
 
@@ -92,7 +92,7 @@ def follow_command(message: telebot.types.Message) -> NoReturn:
 
 
 @bot.message_handler(commands=['unfollow'], chat_types=['private'])
-def unfollow_command(message: telebot.types.Message) -> NoReturn:
+def unfollow_command(message: telebot.types.Message) -> None:
     user_id = str(message.from_user.id)
     response = functions.unfollow_notifications(user_id)
 
@@ -153,7 +153,7 @@ def any_message_handler(message: telebot.types.Message) -> Optional[telebot.type
                 return bot.send_message(chat_id, answer_message_text)
 
 
-def main() -> NoReturn:
+def main() -> None:
     print("Program started.")
     stop_schedule_run = schedule_run_continuously()
     bot.infinity_polling()
