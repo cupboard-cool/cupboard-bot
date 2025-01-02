@@ -29,4 +29,4 @@ USER appuser
 
 COPY . .
 
-CMD [ "python", "main.py" ]
+CMD [ "python", "cupboard-bot/main.py" ]
