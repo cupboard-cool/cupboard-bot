@@ -17,6 +17,9 @@ changing the `env_file` attribute in the `compose.yaml` file.
 
 ### With Python 3.12.6
 
+> [!TIP]
+> It is recommended to create an isolated environment, for example, using `venv`.
+
 1. Install the requirements with `pip install -r requirements.txt`.
 2. Create a `.env` file and populate it with environment variables. You can use multiple `.env` files for different
 environments, e.g. `development.env`, `staging.env`. In this case, you need to have a base `.env` file with a specified
