@@ -21,7 +21,7 @@ changing the `env_file` attribute in the `compose.yaml` file.
 2. Create a `.env` file and populate it with environment variables. You can use multiple `.env` files for different
 environments, e.g. `development.env`, `staging.env`. In this case, you need to have a base `.env` file with a specified
 `APP_ENV` variable.
-3. Run `python main.py`.
+3. Run `python cupboard-bot`.
 
 ## Environment variables (configuration)
 
