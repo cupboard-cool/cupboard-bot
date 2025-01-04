@@ -49,7 +49,7 @@ be banned from this chat.
 Default: `/data/birthdays.json`.
 
 `TIMEZONES_DATA_FILE` - a path to a `.json` file with timezones data, in the format
-`"tz_timezone": [ user_id, user_id ]`.
+`"tz_timezone": [ user_id, user_id ]`. Default: `/data/timezones.json`.
 
 `GIFT_PREP_DAYS` - a number of days users in the gift chat have to make a present. The user who has a birthday in
 `GIFT_PREP_DAYS` days or less will be banned. Default: `3`.
