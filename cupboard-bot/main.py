@@ -28,8 +28,7 @@ def schedule_run_continuously(interval=60) -> threading.Event:
     cease_continuous_run = threading.Event()
 
     class ScheduleThread(threading.Thread):
-        @classmethod
-        def run(cls):
+        def run(self):
             while not cease_continuous_run.is_set():
                 schedule.run_pending()
                 time.sleep(interval)
