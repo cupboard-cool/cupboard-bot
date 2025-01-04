@@ -1,4 +1,4 @@
-ARG PYTHON_VERSION=3.12.6
+ARG PYTHON_VERSION=3.12
 
 FROM python:${PYTHON_VERSION}-slim AS base
 
@@ -29,4 +29,4 @@ USER appuser
 
 COPY . .
 
-CMD [ "python", "main.py" ]
+CMD [ "python", "cupboard-bot" ]

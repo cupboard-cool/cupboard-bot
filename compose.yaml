@@ -5,4 +5,4 @@ services:
       target: run
     env_file: "development.env"
     volumes:
-      - ./data:/data
+      - ./data:/data:ro

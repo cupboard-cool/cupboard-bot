@@ -12,9 +12,9 @@ def getenv_typed(key) -> str:
 
 load_dotenv()
 
-env = os.getenv("APP_ENV", "development")
+APP_ENV = os.getenv("APP_ENV", "development")
 
-env_file = f"{env}.env"
+env_file = f"{APP_ENV}.env"
 if os.path.exists(env_file):
     load_dotenv(env_file)
 
