@@ -15,7 +15,7 @@ pre-defined messages, a `/try` command that randomizes a result of a given actio
 changing the `env_file` attribute in the `compose.yaml` file.
 2. Run the application with `docker compose up --build`.
 
-### With Python 3.12.6
+### With Python 3.12
 
 > [!TIP]
 > It is recommended to create an isolated environment, for example, using `venv`.
