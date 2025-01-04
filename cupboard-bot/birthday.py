@@ -1,6 +1,5 @@
 import json
 from datetime import datetime, UTC, date
-from typing import NoReturn
 
 from telebot import TeleBot
 
@@ -8,7 +7,7 @@ from config import MAIN_CHAT_ID, GIFT_CHAT_ID, GIFT_PREP_DAYS, BIRTHDAYS_DATA_FI
 from functions import get_mention
 
 
-def check_birthday(bot: TeleBot) -> NoReturn:
+def check_birthday(bot: TeleBot) -> None:
     today = datetime.now(UTC).date()
 
     with open(BIRTHDAYS_DATA_FILE) as file:
@@ -28,7 +27,7 @@ def check_birthday(bot: TeleBot) -> NoReturn:
             ban(bot, uid, -delta.days, years)
 
 
-def congratulate(bot: TeleBot, user_id: int, years: int) -> NoReturn:
+def congratulate(bot: TeleBot, user_id: int, years: int) -> None:
     mention = get_mention(bot, user_id)
 
     gift_chat_message = f"У {mention} сегодня день рождения, не забудьте отправить подарки!"
@@ -44,7 +43,7 @@ def congratulate(bot: TeleBot, user_id: int, years: int) -> NoReturn:
     bot.send_message(MAIN_CHAT_ID, main_chat_message1)
 
 
-def ban(bot: TeleBot, user_id: int, prep_days: int, years: int) -> NoReturn:
+def ban(bot: TeleBot, user_id: int, prep_days: int, years: int) -> None:
     if bot.get_chat_member(GIFT_CHAT_ID, user_id).status == "kicked":
         return
     
@@ -57,7 +56,7 @@ def ban(bot: TeleBot, user_id: int, prep_days: int, years: int) -> NoReturn:
         bot.send_message(GIFT_CHAT_ID, message, "HTML")
 
 
-def unban(bot: TeleBot, user_id: int) -> NoReturn:
+def unban(bot: TeleBot, user_id: int) -> None:
     if bot.get_chat_member(GIFT_CHAT_ID, user_id).status != "kicked":
         return
     

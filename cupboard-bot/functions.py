@@ -1,6 +1,6 @@
 import json
 from difflib import get_close_matches
-from typing import Optional, NoReturn
+from typing import Optional
 from random import getrandbits
 
 import telebot
@@ -78,7 +78,7 @@ def get_mention(bot: telebot.TeleBot, user_id: int) -> Optional[str]:
         return None
 
 
-def notify_followers(bot: telebot.TeleBot, message: str) -> NoReturn:
+def notify_followers(bot: telebot.TeleBot, message: str) -> None:
     followers = []
 
     try:
@@ -96,6 +96,9 @@ def notify_followers(bot: telebot.TeleBot, message: str) -> NoReturn:
 
 
 def include_name_trigger(message: telebot.types.Message) -> bool:
+    if message.text is None:
+        return False
+    
     message_words = message.text.split()
 
     name_trigger_matches = [name_trigger for name_trigger in messages.name_triggers if
