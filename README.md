@@ -34,22 +34,22 @@ section using the production configuration.
 
 ## Environment variables (configuration)
 
-`APP_ENV` - an environment where the bot runs, e.g. `development`, `production`. Default: `development`.  
+`APP_ENV` - an environment where the bot runs, e.g. `development`, `production`. Default: `development`.
 
-`BOT_TOKEN` - a Telegram bot token.  
+`BOT_TOKEN` - a Telegram bot token.
 
-`MAIN_CHAT_ID` - an ID of a main chat, the bot will send greetings there.  
+`MAIN_CHAT_ID` - an ID of a main chat, the bot will send greetings there.
 
 `GIFT_CHAT_ID` - an ID of a chat where users discuss gifts for upcoming birthdays. The user who has a birthday soon will
-be banned from this chat.  
+be banned from this chat.
 
-`FOLLOWERS_DATA_FILE` - a path to a `.json` file with followers' data. Default: `/data/followers.json`.  
+`FOLLOWERS_DATA_FILE` - a path to a `.json` file with followers' data. Default: `/data/followers.json`.
 
 `BIRTHDAYS_DATA_FILE` - a path to a `.json` file with birthdays data, in the format `"iso_date": user_id`.
-Default: `/data/birthdays.json`.  
+Default: `/data/birthdays.json`.
 
 `TIMEZONES_DATA_FILE` - a path to a `.json` file with timezones data, in the format
-`"tz_timezone": [ user_id, user_id ]`.  
+`"tz_timezone": [ user_id, user_id ]`.
 
 `GIFT_PREP_DAYS` - a number of days users in the gift chat have to make a present. The user who has a birthday in
-`GIFT_PREP_DAYS` days or less will be banned. Default: `3`.  
+`GIFT_PREP_DAYS` days or less will be banned. Default: `3`.
