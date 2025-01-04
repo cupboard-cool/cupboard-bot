@@ -7,7 +7,7 @@
 A Telegram bot with various funny functions designed for small friend group chats. Examples include responses to
 pre-defined messages, a `/try` command that randomizes a result of a given action, and birthday greetings.
 
-## How to build for development
+## How to build
 
 ### With Docker
 
@@ -25,6 +25,12 @@ changing the `env_file` attribute in the `compose.yaml` file.
 environments, e.g. `development.env`, `staging.env`. In this case, you need to have a base `.env` file with a specified
 `APP_ENV` variable.
 3. Run `python cupboard-bot`.
+
+### Production
+
+For the production deployment, you can build a standalone Docker image using
+`docker build --target run -t cupboard-bot .` and run it elsewhere, or simply follow the [With Python](#with-python-312)
+section using the production configuration.
 
 ## Environment variables (configuration)
 
