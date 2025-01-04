@@ -96,6 +96,9 @@ def notify_followers(bot: telebot.TeleBot, message: str) -> None:
 
 
 def include_name_trigger(message: telebot.types.Message) -> bool:
+    if message.text is None:
+        return False
+    
     message_words = message.text.split()
 
     name_trigger_matches = [name_trigger for name_trigger in messages.name_triggers if

@@ -66,8 +66,12 @@ kao = Kaomoji()
 
 @bot.message_handler(commands=['try'])
 def try_command(message: telebot.types.Message) -> None:
-    action = message.text.split(' ', 1)[1] if len(message.text.split(' ', 1)) > 1 else None
-    username = message.from_user.username if message.from_user.username else 'unknown'
+    if message.text is None or message.from_user is None:
+        return
+    
+    split_message = message.text.split(' ', 1)
+    action = split_message[1] if len(split_message) > 1 else None
+    mention = functions.get_mention(bot, message.from_user.id)
 
     if action is None:
         text = 'Что ты вообще пытаешься сделать? O.O'
@@ -78,13 +82,16 @@ def try_command(message: telebot.types.Message) -> None:
         kao_categories = ['joy', 'love'] if is_successfull else ['indifference', 'sadness']
 
         kaomoji = kao.create(category=choice(kao_categories))
-        text = f'У {username} {result} {action} {kaomoji}'
+        text = f'У {mention} {result} {action} {kaomoji}'
 
     bot.reply_to(message, text)
 
 
 @bot.message_handler(commands=['follow'], chat_types=['private'])
 def follow_command(message: telebot.types.Message) -> None:
+    if message.from_user is None:
+        return
+    
     user_id = str(message.from_user.id)
     response = functions.follow_notifications(user_id)
 
@@ -93,6 +100,9 @@ def follow_command(message: telebot.types.Message) -> None:
 
 @bot.message_handler(commands=['unfollow'], chat_types=['private'])
 def unfollow_command(message: telebot.types.Message) -> None:
+    if message.from_user is None:
+        return
+    
     user_id = str(message.from_user.id)
     response = functions.unfollow_notifications(user_id)
 
@@ -103,6 +113,9 @@ def unfollow_command(message: telebot.types.Message) -> None:
                      chat_types=['group', 'supergroup'])
 @bot.message_handler(content_types=['text'], chat_types=['private'])
 def any_message_handler(message: telebot.types.Message) -> Optional[telebot.types.Message]:
+    if message.text is None:
+        return
+    
     chat_id = message.chat.id
     mention = functions.get_mention(bot, chat_id)
     username = mention if mention is not None else 'unknown'
