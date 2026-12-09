@@ -1,4 +1,4 @@
-ARG PYTHON_VERSION=3.12
+ARG PYTHON_VERSION=3.15
 
 FROM python:${PYTHON_VERSION}-slim AS base
 
@@ -17,7 +17,7 @@ RUN adduser \
     --shell "/sbin/nologin" \
     --no-create-home \
     --uid "${UID}" \
-    appuser
+    appuser && install -d -o appuser -g appuser /data
 
 FROM base AS run
 

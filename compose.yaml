@@ -1,8 +1,11 @@
 services:
   bot:
+    restart: unless-stopped
+    stop_grace_period: 60s
     build:
       context: .
       target: run
     env_file: "development.env"
+    user: "${BOT_UID:-10001}:${BOT_GID:-10001}"
     volumes:
-      - ./data:/data:ro
+      - ./data:/data
