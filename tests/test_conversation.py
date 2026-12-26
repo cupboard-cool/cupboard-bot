@@ -35,15 +35,40 @@ class RoutingTests(unittest.TestCase):
         for filters in (private, group):
             self.assertEqual(filters['content_types'], ['text'])
         self.assertFalse(group['func'](Mock(text=None)))
-        self.assertFalse(group['func'](Mock(text='апчхи')))
+        self.assertTrue(group['func'](Mock(text='апчхи')))
         self.assertTrue(group['func'](Mock(text='шкафовчянин привет')))
 
-    def test_lowercase_only_when_removing_punctuation(self) -> None:
-        middleware = main.MessageNormalizationMiddleware()
-        for text, expected in [(None, None), ('Hi', 'Hi'), ('Hi, A!—', 'hi a')]:
-            message = Mock(text=text)
-            middleware.pre_process(message, {})
-            self.assertEqual(message.text, expected)
+    def test_routing_and_command_arguments(self) -> None:
+        bot = main.bot
+        self.enterContext(patch.object(bot, 'threaded', False))
+        lookup = self.enterContext(patch.object(bot, 'get_chat'))
+        lookup.return_value.username = 'friend'
+        send = self.enterContext(patch.object(bot, 'send_message'))
+        reply = self.enterContext(patch.object(bot, 'reply_to'))
+
+        def dispatch(text, chat_type):
+            message = main.telebot.types.Message.de_json({
+                'message_id': 1, 'date': 1, 'text': text,
+                'chat': {'id': -100, 'type': chat_type},
+                'from': {'id': 42, 'first_name': 'Alex', 'is_bot': False},
+            })
+            bot.process_new_messages([message])
+            self.assertEqual(message.text, text)
+
+        for chat in ('group', 'supergroup', 'private'):
+            for text in ('🤧', 'АПЧХИ!', 'апчх', 'я чихнул',
+                         'шкафовчянин апчхи', 'привет', 'шкафовчянин привет'):
+                with self.subTest(chat=chat, text=text):
+                    send.reset_mock()
+                    dispatch(text, chat)
+                    expected = text in ('🤧', 'АПЧХИ!', 'шкафовчянин привет')
+                    if chat == 'private' and text == 'привет':
+                        expected = True
+                    self.assertEqual(send.call_count, int(expected))
+        lookup.assert_not_called()
+        for action in ('Hello-World', '10-5', 'C++!'):
+            dispatch('/try ' + action, 'private')
+            self.assertIn(action, reply.call_args.args[1])
 
 
 class MatchingTests(unittest.TestCase):
@@ -72,6 +97,7 @@ class MentionTests(unittest.TestCase):
         chat.first_name = 'A & B'
         self.assertEqual(mentions.get_mention(bot, 42), '@friend')
         chat.username = None
+        self.assertEqual(mentions.get_mention(bot, 42), 'A & B')
         self.assertEqual(
             mentions.get_mention(bot, 42, parse_mode='HTML'),
             '<a href="tg://user?id=42">A &amp; B</a>',
@@ -100,6 +126,7 @@ class ConversationTests(unittest.TestCase):
         self.bot = self.enterContext(patch.object(main, 'bot'))
         self.bot.get_chat.return_value.username = 'friend'
         self.message = Mock()
+        self.message.sender_chat = None
         self.message.chat.id = -100
         self.message.from_user.id = 42
         self.choice = self.enterContext(
@@ -109,23 +136,23 @@ class ConversationTests(unittest.TestCase):
     def test_first_directed_rule_wins(self) -> None:
         self.message.text = 'держи печенье ПРИВЕТ'
         result = main.handle_text_message(self.message)
-        self.bot.get_chat.assert_called_once_with(-100)
+        self.bot.get_chat.assert_not_called()
         self.bot.send_message.assert_called_once_with(-100, 'Доблае утра :3')
         self.assertIs(result, self.bot.send_message.return_value)
 
     def test_fuzzy_trigger_and_missing_mention(self) -> None:
         self.message.text = 'привт'
         self.choice.side_effect = None
-        self.choice.return_value = 'Hello {}'
+        self.choice.return_value = 'Hello {0}'
         with patch.object(mentions, 'get_mention', return_value=None):
             main.handle_text_message(self.message)
-        self.bot.send_message.assert_called_once_with(-100, 'Hello unknown')
+        self.bot.send_message.assert_called_once_with(-100, 'Hello тебя')
 
     def test_unmatched_and_partial_sneeze_do_not_send(self) -> None:
         for text in ('zzz', 'я чихнул'):
             self.message.text = text
             self.assertIsNone(main.handle_text_message(self.message))
-        self.assertEqual(self.bot.get_chat.call_args_list, [call(-100), call(-100)])
+        self.bot.get_chat.assert_not_called()
         self.choice.assert_not_called()
         self.bot.send_message.assert_not_called()
 
@@ -143,7 +170,7 @@ class ConversationTests(unittest.TestCase):
     def test_try_without_argument(self) -> None:
         self.message.text = '/try'
         main.try_command(self.message)
-        self.bot.get_chat.assert_called_once_with(42)
+        self.bot.get_chat.assert_not_called()
         self.bot.reply_to.assert_called_once_with(
             self.message, 'Что ты вообще пытаешься сделать? O.O'
         )
@@ -170,6 +197,19 @@ class ConversationTests(unittest.TestCase):
             call(self.message, 'У @friend не получилось  :3'),
         ])
 
+    def test_try_matches_exception_without_changing_original_text(self) -> None:
+        action = 'Обижаться на Антошку!'
+        self.message.text = '/try ' + action
+        with (
+            patch.object(conversation, 'getrandbits', return_value=0) as bits,
+            patch.object(main.kaomoji_generator, 'create', return_value=':3'),
+        ):
+            main.try_command(self.message)
+        bits.assert_not_called()
+        self.bot.reply_to.assert_called_once_with(
+            self.message, f'У @friend получилось {action} :3'
+        )
+
     def test_action_exceptions_bypass_randomness(self) -> None:
         with patch.object(conversation, 'getrandbits') as bits:
             for action in ('обижаться на антошку', 'абижаца на антошку'):
@@ -190,3 +230,13 @@ class ConversationTests(unittest.TestCase):
             call('42', messages.SUCCESSFUL_UNFOLLOW_RESPONSE),
             call('42', messages.ERROR_UNFOLLOW_RESPONSE),
         ])
+
+    def test_group_hug_uses_sender_or_neutral_fallback(self) -> None:
+        self.message.text = 'шкафовчянин обнял'
+        main.handle_text_message(self.message)
+        self.bot.get_chat.assert_called_once_with(42)
+        self.assertIn('@friend', self.bot.send_message.call_args.args[1])
+        self.message.sender_chat = Mock()
+        main.handle_text_message(self.message)
+        self.bot.get_chat.assert_called_once()
+        self.assertNotIn('@friend', self.bot.send_message.call_args.args[1])

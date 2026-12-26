@@ -18,9 +18,10 @@ def get_mention(
         if username:
             return f"@{username}"
 
-        name = str(chat_info.first_name)
-        if parse_mode == 'HTML':
-            name = escape(name)
+        name = chat_info.first_name
+        if not name or parse_mode != 'HTML':
+            return name or None
+        name = escape(name)
         return f'<a href="tg://user?id={user_id}">{name}</a>'
     except telebot.apihelper.ApiTelegramException as error:
         missing_user = (

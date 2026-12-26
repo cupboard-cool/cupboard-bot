@@ -11,13 +11,18 @@ from telebot.apihelper import ApiException, ApiTelegramException
 
 import birthday
 import new_year
-from celebration_schedule import daily_boundary, plan_celebrations
+from celebration_schedule import (
+    daily_boundary,
+    greeting_expires_at,
+    plan_celebrations,
+    recover_unbans,
+)
 from config import GIFT_CHAT_ID
 from mentions import get_mention
 from scheduler_state import (
-    ScheduledMessage,
     Operation,
     PendingOperation,
+    ScheduledMessage,
     SchedulerState,
 )
 
@@ -28,16 +33,43 @@ INITIAL_RETRY_SECONDS = 5
 MAX_RETRY_SECONDS = 900
 MAX_RETRY_EXPONENT = 8
 
+FORBIDDEN_DELIVERIES = (
+    'bot was blocked', 'bot was kicked', 'bot is not a member',
+    'user is deactivated', 'bot cannot send messages',
+)
+INVALID_DELIVERIES = (
+    'chat not found', "can't parse entities", 'message is too long',
+    'message text is empty', 'not enough rights to send',
+)
+
 # Gift-chat steps are persisted in SQLite.
 CHECK_MEMBERSHIP = 0
 CHANGE_MEMBERSHIP = 1
 ANNOUNCE_CHANGE = 2
+
+GREETING_KINDS = ('birthday', 'gift_reminder', 'new_year')
+LATE_AFTER_SECONDS = 64800  # 18 hours (00:00 UTC from the due time at 06:00 UTC)
 
 
 def retry_delay(failures: int) -> float:
     """Return the delay after this attempt, given earlier failures."""
     exponent = min(failures, MAX_RETRY_EXPONENT)
     return min(MAX_RETRY_SECONDS, INITIAL_RETRY_SECONDS * 2**exponent)
+
+
+def delivery_failure(error: Exception) -> str | None:
+    if not isinstance(error, ApiTelegramException):
+        return None
+    description = error.description.lower()
+    if error.error_code == 403:
+        forbidden = any(reason in description for reason in FORBIDDEN_DELIVERIES)
+        if description == 'forbidden' or forbidden:
+            return '403: delivery forbidden'
+    if error.error_code == 400:
+        for reason in INVALID_DELIVERIES:
+            if reason in description:
+                return f'400: {reason}'
+    return None
 
 
 class TelegramOperationRejected(Exception):
@@ -77,6 +109,7 @@ class CelebrationScheduler:
     ) -> None:
         """Plan or advance due work, then wait for a deadline or stop."""
         next_refresh_at = self.wall_clock()
+        recover_unbans(self.state, next_refresh_at)
         planning_failures = 0
         pending = self.state.next_operation()
 
@@ -129,7 +162,16 @@ class CelebrationScheduler:
             RequestException,
             TelegramOperationRejected,
         ) as error:
-            self._schedule_retry(pending, error)
+            reason = delivery_failure(error) if pending.messages else None
+            if reason:
+                self._reject(pending, reason)
+            else:
+                self._schedule_retry(pending, error)
+
+    def _reject(self, pending: PendingOperation, reason: str) -> None:
+        key = pending.operation.key
+        self.state.reject(key, reason)
+        logger.error('Stopped job %s at step %d: %s', key, pending.step, reason)
 
     def _schedule_retry(
         self,
@@ -164,16 +206,28 @@ class CelebrationScheduler:
         pending: PendingOperation,
         stopped: Callable[[], bool],
     ) -> None:
+        operation = pending.operation
+
+        if operation.kind in GREETING_KINDS and pending.step == 0:
+            now = self.wall_clock()
+            late_reminder = (
+                operation.kind == 'gift_reminder'
+                and now - operation.due_at >= LATE_AFTER_SECONDS
+            )
+            if now >= greeting_expires_at(operation) or late_reminder:
+                self.state.checkpoint(operation.key, pending.step, complete=True)
+                logger.info('Skipped expired job %s', operation.key)
+                return
+
         if pending.messages is not None:
             self._send_next_message(pending)
-            return
-
-        operation = pending.operation
-        if operation.kind == 'birthday':
+        elif operation.kind == 'gift_reminder':
+            self._reject(pending, 'Missing prepared reminder')
+        elif operation.kind == 'birthday':
             self._prepare_birthday_messages(operation)
         elif operation.kind == 'new_year':
             self._prepare_new_year_messages(operation, stopped)
-        else:
+        elif operation.kind in ('gift_ban', 'gift_unban'):
             self._advance_gift_change(pending)
 
     def _send_next_message(self, pending: PendingOperation) -> None:
@@ -213,8 +267,13 @@ class CelebrationScheduler:
 
     def _prepare_birthday_messages(self, operation: Operation) -> None:
         mention = self._get_greeting_mention(operation.user_ids[0])
-        messages = birthday.greeting_messages(mention, operation.age)
-        self.state.prepare_messages(operation.key, messages)
+        late = self.wall_clock() - operation.due_at >= LATE_AFTER_SECONDS
+        reminder, greeting, cake = birthday.greeting_messages(
+            mention, operation.age, late=late
+        )
+        self.state.prepare_messages(
+            operation.key, (greeting, cake), reminder=None if late else reminder
+        )
 
     def _prepare_new_year_messages(
         self,
@@ -246,16 +305,15 @@ class CelebrationScheduler:
         should_ban = operation.kind == 'gift_ban'
 
         membership_stage = pending.step
-        change_expired = (
-            membership_stage < ANNOUNCE_CHANGE
-            and operation.expires_at is not None
-            and self.wall_clock() >= operation.expires_at
-        )
-        if change_expired:
-            self.state.checkpoint(
-                operation.key, membership_stage, complete=True
+        if membership_stage < ANNOUNCE_CHANGE:
+            now = self.wall_clock()
+            expired = operation.expires_at is not None and now >= operation.expires_at
+            superseded = not should_ban and self.state.has_later_gift_window(
+                operation, now
             )
-            return
+            if expired or superseded:
+                self.state.checkpoint(operation.key, membership_stage, complete=True)
+                return
 
         if membership_stage == CHECK_MEMBERSHIP:
             member = self.bot.get_chat_member(GIFT_CHAT_ID, user_id)

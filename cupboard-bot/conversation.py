@@ -4,6 +4,13 @@ from random import getrandbits
 import messages
 
 
+IGNORED_PUNCTUATION = str.maketrans('', '', ',.?!:;-—')
+
+
+def normalize(text: str) -> str:
+    return text.translate(IGNORED_PUNCTUATION).lower()
+
+
 def is_bot_mentioned(text: str) -> bool:
     words = text.split()
     return any(
@@ -23,6 +30,10 @@ def find_response_rule(text: str) -> messages.ResponseRule | None:
         if contains_trigger or _has_close_match(text, triggers):
             return rule
 
+    return passive_rule(text)
+
+
+def passive_rule(text: str) -> messages.ResponseRule | None:
     for rule in messages.PASSIVE_RULES:
         if text in rule['triggers']:
             return rule
@@ -31,6 +42,11 @@ def find_response_rule(text: str) -> messages.ResponseRule | None:
 
 
 def attempt_action(action: str | None) -> bool:
+    # Legacy exceptions ignore case only when punctuation is removed.
+    if action:
+        stripped = action.translate(IGNORED_PUNCTUATION)
+        if stripped != action:
+            action = stripped.lower()
     for exception in messages.ACTION_EXCEPTIONS:
         if action == exception['text']:
             return exception['answer']

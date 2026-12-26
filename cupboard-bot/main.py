@@ -9,7 +9,7 @@ from types import FrameType
 
 import telebot
 from kaomoji.kaomoji import Kaomoji
-from telebot import BaseMiddleware, TeleBot
+from telebot import TeleBot
 
 import conversation
 import followers
@@ -20,44 +20,20 @@ from deadline import DeadlineWait, create_timer
 from scheduler import CelebrationScheduler
 from scheduler_state import SchedulerState, scheduler_lock
 
-IGNORED_PUNCTUATION = (',', '.', '?', '!', ':', ';', '-', '—')
-
 try:
-    bot = TeleBot(token=BOT_TOKEN, use_class_middlewares=True)
+    bot = TeleBot(token=BOT_TOKEN)
 except ValueError:
     print('Bot token is invalid')
     sys.exit()
 
 
-class MessageNormalizationMiddleware(BaseMiddleware):
-    """Normalize punctuation in chat messages."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.update_types = ['message']
-
-    def pre_process(
-        self, message: telebot.types.Message, data: dict[str, object]
-    ) -> None:
-        if message.text is None:
-            return
-
-        for symbol in IGNORED_PUNCTUATION:
-            if symbol in message.text:
-                message.text = message.text.replace(symbol, "").lower()
-
-    def post_process(
-        self,
-        message: telebot.types.Message,
-        data: dict[str, object],
-        exception: Exception | None = None,
-    ) -> None:
-        pass
-
-
-bot.setup_middleware(MessageNormalizationMiddleware())
-
 kaomoji_generator = Kaomoji()
+
+
+def sender_name(message: telebot.types.Message) -> str | None:
+    if message.sender_chat is not None or message.from_user is None:
+        return None
+    return mentions.get_mention(bot, message.from_user.id)
 
 
 @bot.message_handler(commands=['try'])
@@ -67,11 +43,11 @@ def try_command(message: telebot.types.Message) -> None:
 
     split_message = message.text.split(' ', 1)
     action = split_message[1] if len(split_message) > 1 else None
-    mention = mentions.get_mention(bot, message.from_user.id)
 
     if action is None:
         text = messages.TRY_PROMPT
     else:
+        mention = sender_name(message) or 'тебя'
         is_successful = conversation.attempt_action(action)
 
         result = messages.TRY_SUCCESS if is_successful else messages.TRY_FAILURE
@@ -109,12 +85,18 @@ def unfollow_command(message: telebot.types.Message) -> None:
     bot.send_message(user_id, response)
 
 
-def mentions_bot(message: telebot.types.Message) -> bool:
-    return message.text is not None and conversation.is_bot_mentioned(message.text)
+def accepts_group_text(message: telebot.types.Message) -> bool:
+    if message.text is None:
+        return False
+    text = conversation.normalize(message.text)
+    return (
+        conversation.is_bot_mentioned(text)
+        or conversation.passive_rule(text) is not None
+    )
 
 
 @bot.message_handler(
-    func=mentions_bot,
+    func=accepts_group_text,
     content_types=['text'],
     chat_types=['group', 'supergroup'],
 )
@@ -125,15 +107,14 @@ def handle_text_message(
     if message.text is None:
         return None
 
-    chat_id = message.chat.id
-    mention = mentions.get_mention(bot, chat_id)
-    username = mention if mention is not None else 'unknown'
-    rule = conversation.find_response_rule(message.text.lower())
+    rule = conversation.find_response_rule(conversation.normalize(message.text))
     if rule is None:
         return None
 
-    response = choice(rule['responses']).format(username)
-    return bot.send_message(chat_id, response)
+    response = choice(rule['responses'])
+    if '{0}' in response:
+        response = response.format(sender_name(message) or 'тебя')
+    return bot.send_message(message.chat.id, response)
 
 
 def main() -> None:

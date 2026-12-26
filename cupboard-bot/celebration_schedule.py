@@ -1,6 +1,7 @@
 """Plan birthday and New Year jobs for the celebration scheduler."""
 
 import json
+from calendar import isleap
 from collections.abc import Iterator
 from datetime import UTC, date, datetime, time, timedelta
 from itertools import chain
@@ -26,6 +27,22 @@ logger = getLogger(__name__)
 DAILY_TIME = time(6, tzinfo=UTC)
 DAY = timedelta(days=1)
 NEW_YEAR_LOOKAHEAD = timedelta(seconds=NEW_YEAR_PREP_SECONDS)
+BIRTHDAY_EXPIRY_DAYS = 2
+
+
+def greeting_expires_at(operation: Operation) -> float:
+    """Return a greeting job's expiry, using per-kind defaults when unset."""
+    if operation.expires_at is not None:
+        return operation.expires_at
+    expiry = DAY * BIRTHDAY_EXPIRY_DAYS if operation.kind != 'new_year' else DAY
+    return operation.due_at + expiry.total_seconds()
+
+
+def _is_still_valid(job: Operation, now_ts: float) -> bool:
+    """Drop greetings that already expired before being planned."""
+    if job.kind in ('birthday', 'new_year'):
+        return greeting_expires_at(job) > now_ts
+    return True
 
 
 def plan_celebrations(state: SchedulerState, now: datetime) -> float:
@@ -33,6 +50,7 @@ def plan_celebrations(state: SchedulerState, now: datetime) -> float:
 
     Return the UTC timestamp of the next daily check.
     """
+    now_ts = now.astimezone(UTC).timestamp()
     daily_check = daily_boundary(now)
     next_check = daily_check + DAY
     next_check_timestamp = next_check.timestamp()
@@ -51,7 +69,12 @@ def plan_celebrations(state: SchedulerState, now: datetime) -> float:
     new_year_jobs = new_year_operations(
         timezones, start, next_check + NEW_YEAR_LOOKAHEAD
     )
-    state.save_plan(chain(birthday_jobs, new_year_jobs), next_check_timestamp)
+    jobs = (
+        job
+        for job in chain(birthday_jobs, new_year_jobs)
+        if _is_still_valid(job, now_ts)
+    )
+    state.save_plan(jobs, next_check_timestamp)
     return next_check_timestamp
 
 
@@ -75,6 +98,10 @@ def anniversary(born: date, year: int) -> date:
         return date(year, 2, 28)
 
 
+def _valid_user_id(value: object) -> bool:
+    return type(value) is int and value > 0
+
+
 def birthday_operations(
     birthdays: dict[str, int],
     start: datetime,
@@ -85,7 +112,14 @@ def birthday_operations(
     prep_window = timedelta(days=prep_days)
 
     for born_iso, user_id in birthdays.items():
-        born = date.fromisoformat(born_iso)
+        try:
+            born = date.fromisoformat(born_iso)
+        except ValueError:
+            logger.warning('%s: invalid birthday %r', BIRTHDAYS_DATA_FILE, born_iso)
+            continue
+        if not _valid_user_id(user_id):
+            logger.warning('%s: invalid user ID for %s', BIRTHDAYS_DATA_FILE, born_iso)
+            continue
         # A nearby birthday can have its ban or unban inside the window.
         earliest_birthday = start - DAY
         latest_birthday = end + prep_window
@@ -125,18 +159,61 @@ def _birthday_jobs_for_year(
         )
 
     if start <= greeting_at < end:
-        yield make_job('birthday', greeting_at)
+        yield make_job('birthday', greeting_at, expires=greeting_at + (DAY * BIRTHDAY_EXPIRY_DAYS))
 
     ban_at = greeting_at - prep_window
-    if prep_window.days > 0 and ban_at < end and start < greeting_at:
+    plan_ban = prep_window.days > 0 and ban_at < end and start < greeting_at
+    if plan_ban:
         yield make_job('gift_ban', max(start, ban_at), expires=greeting_at)
 
     unban_at = greeting_at + DAY
-    if start <= unban_at < end:
-        next_birthday = anniversary(born, year + 1)
-        next_ban_at = datetime.combine(next_birthday, DAILY_TIME) - prep_window
-        unban_expires = max(unban_at + DAY, next_ban_at)
-        yield make_job('gift_unban', unban_at, expires=unban_expires)
+    if plan_ban or start <= unban_at < end:
+        expiry = _unban_expiry(born, unban_at, prep_window)
+        yield make_job('gift_unban', unban_at, expires=expiry)
+
+
+def _unban_expiry(
+    born: date, unban_at: datetime, prep_window: timedelta
+) -> datetime:
+    next_birthday = anniversary(born, (unban_at - DAY).year + 1)
+    next_ban = datetime.combine(next_birthday, DAILY_TIME) - prep_window
+    return max(unban_at + DAY, next_ban)
+
+
+def recover_unbans(state: SchedulerState, now: float) -> None:
+    """Older plans saved the ban before the unban entered the daily window."""
+    bans = state.bans_without_unban()
+    if not bans:
+        return
+
+    try:
+        birthdays = _load_calendar(BIRTHDAYS_DATA_FILE)
+    except (OSError, ValueError):
+        birthdays = {}
+
+    missing = []
+    for ban in bans:
+        due = datetime.combine(ban.occasion, DAILY_TIME) + DAY
+        born = ban.occasion
+        # A February 29 birthday appears as February 28 in non-leap years.
+        birth_year = born.year - ban.age
+        if (born.month, born.day) == (2, 28) and isleap(birth_year):
+            leap_date = f'{birth_year:04d}-02-29'
+            if birthdays.get(leap_date) == ban.user_ids[0]:
+                born = date(birth_year, 2, 29)
+        expiry = _unban_expiry(born, due, timedelta(days=GIFT_PREP_DAYS))
+        if expiry.timestamp() > now:
+            missing.append(Operation(
+                key=f'gift_unban:{ban.occasion}:{ban.user_ids[0]}',
+                kind='gift_unban',
+                due_at=due.timestamp(),
+                user_ids=ban.user_ids,
+                occasion=ban.occasion,
+                age=ban.age,
+                expires_at=expiry.timestamp(),
+            ))
+    if missing:
+        state.save_plan(missing)
 
 
 def new_year_operations(
@@ -149,7 +226,18 @@ def new_year_operations(
     last_candidate_year = end.year + 1
 
     for zone_name, user_ids in timezones.items():
-        if not user_ids:
+        if not isinstance(user_ids, list):
+            logger.warning('%s: expected a list for %r', TIMEZONES_DATA_FILE, zone_name)
+            continue
+        recipients = []
+        for index, user_id in enumerate(user_ids):
+            if _valid_user_id(user_id):
+                recipients.append(user_id)
+            else:
+                logger.warning(
+                    '%s: invalid user ID at %s[%d]', TIMEZONES_DATA_FILE, zone_name, index
+                )
+        if not recipients:
             continue
 
         for year in range(start.year, last_candidate_year + 1):
@@ -157,7 +245,7 @@ def new_year_operations(
             try:
                 due = local_midnight(occasion, zone_name)
             except UnknownTimeZoneError:
-                logger.warning('Unknown New Year time zone %s', zone_name)
+                logger.warning('%s: unknown zone %r', TIMEZONES_DATA_FILE, zone_name)
                 break
 
             if start <= due < end:
@@ -165,8 +253,9 @@ def new_year_operations(
                     key=f'new_year:{year}:{zone_name}',
                     kind='new_year',
                     due_at=due.timestamp(),
-                    user_ids=tuple(user_ids),
+                    user_ids=tuple(recipients),
                     occasion=occasion,
+                    expires_at=(due + DAY).timestamp()
                 )
 
 

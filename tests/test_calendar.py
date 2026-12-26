@@ -81,6 +81,11 @@ class CalendarTests(unittest.TestCase):
             'birthday': datetime(2027, 1, 1, 6, tzinfo=UTC),
             'gift_unban': datetime(2027, 1, 2, 6, tzinfo=UTC),
         })
+        by_kind = {job.kind: job for job in jobs}
+        self.assertEqual(
+            by_kind['birthday'].expires_at,
+            datetime(2027, 1, 3, 6, tzinfo=UTC).timestamp(),
+        )
         self.assertTrue(all(job.age == 27 for job in jobs))
         self.assertEqual(
             calendar.anniversary(date(2000, 2, 29), 2027), date(2027, 2, 28)
@@ -94,8 +99,8 @@ class CalendarTests(unittest.TestCase):
             calendar.birthday_operations({'2000-01-01': 7}, start, end, 3)
         )
 
-        self.assertEqual(len(jobs), 1)
-        self.assertEqual(jobs[0].kind, 'gift_ban')
+        self.assertEqual([job.kind for job in jobs], ['gift_ban', 'gift_unban'])
+        self.assertEqual(jobs[1].due_at, end.timestamp() + 86400)
         self.assertEqual(jobs[0].due_at, start.timestamp())
         self.assertEqual(jobs[0].expires_at, end.timestamp())
 
@@ -123,7 +128,7 @@ class CalendarTests(unittest.TestCase):
 
         restarted = datetime(2027, 1, 3, 8, tzinfo=UTC)
         with SchedulerState(path) as state:
-            for kind in ('gift_ban', 'new_year', 'birthday', 'gift_unban'):
+            for kind in ('gift_ban', 'gift_unban'):
                 calendar.plan_celebrations(state, restarted)
                 pending = state.next_operation()
                 self.assertIsNotNone(pending)
@@ -155,3 +160,134 @@ class CalendarTests(unittest.TestCase):
             assert pending is not None
             self.assertEqual(pending.operation.due_at, due)
             self.assertEqual(pending.next_attempt_at, due - 60)
+
+    def test_bad_entries_do_not_block_valid_events(self) -> None:
+        start = datetime(2026, 12, 31, 6, tzinfo=UTC)
+        end = datetime(2027, 1, 3, 6, tzinfo=UTC)
+        birthdays = {'oops': 1, '2000-01-01': True, '2001-01-01': 7}
+        zones = {'Bad/Zone': [9], 'GMT': '123', 'UTC': [True, None, '8', 8]}
+        with self.assertLogs(calendar.logger, level='WARNING'):
+            jobs = list(calendar.birthday_operations(birthdays, start, end, 0))
+            greetings = list(calendar.new_year_operations(zones, start, end))
+        self.assertEqual([(job.kind, job.user_ids) for job in jobs], [
+            ('birthday', (7,)), ('gift_unban', (7,)),
+        ])
+        self.assertEqual([job.user_ids for job in greetings], [(8,)])
+
+    def test_plan_write_rolls_back_both_membership_jobs(self) -> None:
+        start = datetime(2027, 1, 1, 6, tzinfo=UTC)
+        end = datetime(2027, 1, 2, 6, tzinfo=UTC)
+
+        def broken_plan():
+            yield from calendar.birthday_operations({'2000-01-04': 7}, start, end, 3)
+            raise ValueError('incomplete plan')
+
+        with SchedulerState(':memory:') as state:
+            with self.assertRaises(ValueError):
+                state.save_plan(broken_plan(), end.timestamp())
+            self.assertIsNone(state.next_operation())
+            self.assertIsNone(state.planned_until())
+
+    def test_leap_day_birthday_jobs_across_non_leap_and_leap_years(self) -> None:
+        non_leap_jobs = list(
+            calendar.birthday_operations(
+                {'2000-02-29': 7},
+                datetime(2027, 2, 24, 6, tzinfo=UTC),
+                datetime(2027, 3, 2, 6, tzinfo=UTC),
+                3,
+            )
+        )
+        self.assertEqual(
+            {job.kind: datetime.fromtimestamp(job.due_at, UTC) for job in non_leap_jobs},
+            {
+                'gift_ban': datetime(2027, 2, 25, 6, tzinfo=UTC),
+                'birthday': datetime(2027, 2, 28, 6, tzinfo=UTC),
+                'gift_unban': datetime(2027, 3, 1, 6, tzinfo=UTC),
+            },
+        )
+        self.assertTrue(all(job.age == 27 for job in non_leap_jobs))
+
+        leap_jobs = list(
+            calendar.birthday_operations(
+                {'2000-02-29': 7},
+                datetime(2028, 2, 25, 6, tzinfo=UTC),
+                datetime(2028, 3, 2, 6, tzinfo=UTC),
+                3,
+            )
+        )
+        self.assertEqual(
+            {job.kind: datetime.fromtimestamp(job.due_at, UTC) for job in leap_jobs},
+            {
+                'gift_ban': datetime(2028, 2, 26, 6, tzinfo=UTC),
+                'birthday': datetime(2028, 2, 29, 6, tzinfo=UTC),
+                'gift_unban': datetime(2028, 3, 1, 6, tzinfo=UTC),
+            },
+        )
+        self.assertTrue(all(job.age == 28 for job in leap_jobs))
+
+    def test_non_positive_user_ids_are_ignored(self) -> None:
+        start = datetime(2026, 12, 31, 6, tzinfo=UTC)
+        end = datetime(2027, 1, 3, 6, tzinfo=UTC)
+        birthdays = {'2000-01-01': 0, '2001-01-01': -5, '2002-01-01': 7}
+        zones = {'UTC': [0, -2, 8]}
+        with self.assertLogs(calendar.logger, level='WARNING'):
+            jobs = list(calendar.birthday_operations(birthdays, start, end, 0))
+            greetings = list(calendar.new_year_operations(zones, start, end))
+        self.assertEqual(
+            [(job.kind, job.user_ids) for job in jobs],
+            [('birthday', (7,)), ('gift_unban', (7,))],
+        )
+        self.assertEqual([job.user_ids for job in greetings], [(8,)])
+
+    def test_new_year_lookahead_boundary_is_exclusive(self) -> None:
+        start = datetime(2026, 12, 31, 6, tzinfo=UTC)
+        end = datetime(2027, 1, 1, 0, tzinfo=UTC) + calendar.NEW_YEAR_LOOKAHEAD
+        # Etc/UTC midnight (2027-01-01 00:00) is 60s before end -> included.
+        # Same end minus 1 second -> excluded.
+        included = list(calendar.new_year_operations({'Etc/UTC': [7]}, start, end))
+        self.assertEqual(len(included), 1)
+        self.assertEqual(
+            included[0].expires_at,
+            datetime(2027, 1, 2, 0, tzinfo=UTC).timestamp(),
+        )
+        excluded = list(
+            calendar.new_year_operations(
+                {'Etc/UTC': [7]}, start, datetime(2027, 1, 1, 0, tzinfo=UTC)
+            )
+        )
+        self.assertEqual(excluded, [])
+
+    def test_plan_celebrations_skips_already_expired_greetings(self) -> None:
+        directory = Path(self.enterContext(TemporaryDirectory()))
+        path = str(directory / 'scheduler.sqlite3')
+        birthdays = directory / 'birthdays.json'
+        birthdays.write_text(
+            json.dumps({'2000-01-01': 7, '2000-01-02': 8}), encoding='utf-8'
+        )
+        zones = directory / 'timezones.json'
+        zones.write_text(json.dumps({'Etc/UTC': [7]}), encoding='utf-8')
+        self.enterContext(
+            patch.multiple(
+                calendar,
+                BIRTHDAYS_DATA_FILE=str(birthdays),
+                TIMEZONES_DATA_FILE=str(zones),
+                GIFT_PREP_DAYS=0,
+            )
+        )
+        first = datetime(2026, 12, 30, 8, tzinfo=UTC)
+        # On 2027-01-03 08:00 UTC:
+        # - Jan 1 00:00 New Year expired Jan 2 00:00 (1 day) -> skipped
+        # - Jan 1 06:00 birthday expired Jan 3 06:00 (2 days) -> skipped
+        # - Jan 2 06:00 birthday expires Jan 4 06:00 (2 days) -> kept
+        restarted = datetime(2027, 1, 3, 8, tzinfo=UTC)
+        with SchedulerState(path) as state:
+            calendar.plan_celebrations(state, first)
+            calendar.plan_celebrations(state, restarted)
+            rows = state.db.execute(
+                'SELECT key FROM operations ORDER BY key'
+            ).fetchall()
+            keys = [row['key'] for row in rows]
+        self.assertNotIn('new_year:2027:Etc/UTC', keys)
+        self.assertNotIn('birthday:2027-01-01:7', keys)
+        self.assertIn('birthday:2027-01-02:8', keys)
+        self.assertIn('gift_unban:2027-01-01:7', keys)

@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS operations (
     failures INTEGER NOT NULL DEFAULT 0,
     messages TEXT,
     change_time REAL,
+    failure_reason TEXT,
     completed INTEGER NOT NULL DEFAULT 0
 );
 

@@ -7,11 +7,16 @@ from collections.abc import Generator, Iterable
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date
+from logging import getLogger
 from pathlib import Path
 from types import TracebackType
-from typing import Literal, NamedTuple, Self
+from typing import Literal, NamedTuple, Self, get_args
 
-OperationKind = Literal['birthday', 'gift_ban', 'gift_unban', 'new_year']
+logger = getLogger(__name__)
+
+OperationKind = Literal[
+    'birthday', 'gift_ban', 'gift_unban', 'new_year', 'gift_reminder'
+]
 NEW_YEAR_PREP_SECONDS = 60
 SCHEMA_FILE = Path(__file__).with_name('scheduler_schema.sql')
 
@@ -81,26 +86,33 @@ class PendingOperation:
     membership_changed_at: float | None
 
 
-def _read_pending_operation(row: sqlite3.Row) -> PendingOperation:
-    operation = Operation(
+def _read_operation(row: sqlite3.Row) -> Operation:
+    user_ids = tuple(json.loads(row['user_ids']))
+    if not user_ids:
+        raise ValueError('Missing recipients')
+    return Operation(
         key=row['key'],
         kind=row['kind'],
         due_at=row['due'],
-        user_ids=tuple(json.loads(row['user_ids'])),
+        user_ids=user_ids,
         occasion=date.fromisoformat(row['occasion']),
         age=row['age'],
         expires_at=row['expires'],
     )
 
-    stored_messages = row['messages']
-    messages = None
-    if stored_messages is not None:
-        messages = tuple(
-            ScheduledMessage(*message) for message in json.loads(stored_messages)
-        )
+
+def _decode_messages(stored: str) -> tuple[ScheduledMessage, ...]:
+    return tuple(ScheduledMessage(*item) for item in json.loads(stored))
+
+
+def _read_pending_operation(row: sqlite3.Row) -> PendingOperation:
+    stored = row['messages']
+    messages = _decode_messages(stored) if stored is not None else None
+    if messages is not None and not 0 <= row['step'] < len(messages):
+        raise ValueError('Invalid message index')
 
     return PendingOperation(
-        operation=operation,
+        operation=_read_operation(row),
         next_attempt_at=row['ready_at'],
         step=row['step'],
         failures=row['failures'],
@@ -118,10 +130,44 @@ class SchedulerState:
         self.db = sqlite3.connect(path)
         self.db.row_factory = sqlite3.Row
         try:
-            self.db.executescript(schema)
+            with self.db:
+                self.db.executescript('BEGIN;\n' + schema)
+                columns = self.db.execute('PRAGMA table_info(operations)')
+                if 'failure_reason' not in {row['name'] for row in columns}:
+                    self.db.execute(
+                        'ALTER TABLE operations ADD COLUMN failure_reason TEXT'
+                    )
+                self._split_legacy_birthdays()
         except BaseException:
             self.close()
             raise
+
+    def _split_legacy_birthdays(self) -> None:
+        """Only the reminder can have outstanding retries at legacy index zero."""
+        rows = self.db.execute(
+            """
+            SELECT key, messages, failures FROM operations
+            WHERE kind = 'birthday' AND completed = 0 AND failure_reason IS NULL
+                AND step = 0 AND messages IS NOT NULL
+            """
+        ).fetchall()
+        for row in rows:
+            try:
+                messages = _decode_messages(row['messages'])
+            except (TypeError, ValueError):
+                # Selection pauses malformed rows outside the upgrade transaction.
+                continue
+            if len(messages) != 3:
+                continue
+            self._insert_gift_reminder(row['key'], messages[0], row['failures'])
+            self.db.execute(
+                """
+                UPDATE operations
+                SET messages = ?, failures = 0, ready_at = due
+                WHERE key = ?
+                """,
+                (json.dumps(messages[1:], ensure_ascii=False), row['key']),
+            )
 
     def __enter__(self) -> Self:
         return self
@@ -164,7 +210,51 @@ class SchedulerState:
         )
         return dict(rows)
 
-    def save_plan(self, operations: Iterable[Operation], until: float) -> None:
+    def bans_without_unban(self) -> list[Operation]:
+        rows = self.db.execute(
+            """
+            SELECT * FROM operations AS ban
+            WHERE ban.kind = 'gift_ban' AND NOT EXISTS (
+                SELECT 1 FROM operations
+                WHERE kind = 'gift_unban' AND occasion = ban.occasion
+                    AND user_ids = ban.user_ids
+            )
+            """
+        )
+        bans = []
+        for row in rows:
+            try:
+                bans.append(_read_operation(row))
+            except (TypeError, ValueError):
+                logger.error('Cannot recover invalid gift ban %s', row['key'])
+        return bans
+
+    def has_later_gift_window(self, unban: Operation, now: float) -> bool:
+        """A completed ban still protects the chat until its paired unban."""
+        row = self.db.execute(
+            """
+            SELECT 1 FROM operations AS ban
+            JOIN operations AS release
+                ON release.user_ids = ban.user_ids AND release.occasion = ban.occasion
+            WHERE ban.kind = 'gift_ban' AND release.kind = 'gift_unban'
+                AND ban.user_ids = ? AND ban.occasion > ?
+                AND ban.due <= ? AND release.due > ?
+            LIMIT 1
+            """,
+            (json.dumps(unban.user_ids), unban.occasion.isoformat(), now, now),
+        ).fetchone()
+        return row is not None
+
+    def reject(self, key: str, reason: str) -> None:
+        with self.db:
+            self.db.execute(
+                'UPDATE operations SET failure_reason = ? WHERE key = ?',
+                (reason, key),
+            )
+
+    def save_plan(
+        self, operations: Iterable[Operation], until: float | None = None
+    ) -> None:
         """Save new jobs and advance calendar coverage atomically."""
         rows = (
             {
@@ -194,6 +284,8 @@ class SchedulerState:
                 """,
                 rows,
             )
+            if until is None:
+                return
             self.db.execute(
                 """
                 UPDATE scheduler
@@ -207,19 +299,31 @@ class SchedulerState:
 
     def next_operation(self) -> PendingOperation | None:
         """Return the unfinished job with the earliest next attempt."""
-        row = self.db.execute(
-            """
-            SELECT *
-            FROM operations
-            WHERE completed = 0
-            ORDER BY ready_at, due, kind != 'new_year', key
-            LIMIT 1
-            """,
-        ).fetchone()
-        if row is None:
-            return None
+        while True:
+            row = self.db.execute(
+                """
+                SELECT *
+                FROM operations
+                WHERE completed = 0 AND failure_reason IS NULL
+                ORDER BY ready_at, due, kind != 'new_year', kind != 'gift_reminder', key
+                LIMIT 1
+                """,
+            ).fetchone()
+            if row is None:
+                return None
 
-        return _read_pending_operation(row)
+            if row['kind'] not in get_args(OperationKind):
+                reason = f"Unsupported operation: {row['kind']}"
+            else:
+                try:
+                    return _read_pending_operation(row)
+                except (ValueError, TypeError):
+                    reason = 'Invalid stored operation data'
+
+            self.reject(row['key'], reason)
+            logger.error(
+                'Stopped job %s at step %d: %s', row['key'], row['step'], reason
+            )
 
     def checkpoint(
         self,
@@ -260,13 +364,33 @@ class SchedulerState:
                     chat_limit,
                 )
 
+    def _insert_gift_reminder(
+        self, key: str, reminder: ScheduledMessage, failures: int = 0
+    ) -> None:
+        self.db.execute(
+            """
+            INSERT INTO operations (
+                key, kind, due, user_ids, occasion, age, expires, ready_at, failures, messages
+            )
+            SELECT 'gift_reminder:' || key, 'gift_reminder', due, user_ids,
+                   occasion, age, expires, MAX(ready_at, due), ?, ?
+            FROM operations WHERE key = ?
+            ON CONFLICT (key) DO NOTHING
+            """,
+            (failures, json.dumps([reminder], ensure_ascii=False), key),
+        )
+
     def prepare_messages(
         self,
         key: str,
         messages: tuple[ScheduledMessage, ...],
+        *,
+        reminder: ScheduledMessage | None = None,
     ) -> None:
-        """Save the message sequence or finish a job with no messages."""
+        """Save the sequence and optional independent reminder atomically."""
         with self.db:
+            if reminder is not None:
+                self._insert_gift_reminder(key, reminder)
             self.db.execute(
                 """
                 UPDATE operations
