@@ -1,39 +1,16 @@
-import json
-from datetime import datetime, UTC, date
+"""Build the New Year greeting and its separate emoji message."""
 
-import schedule
-from telebot import TeleBot
-
-from functions import get_mention
-from config import MAIN_CHAT_ID, TIMEZONES_DATA_FILE
+from config import MAIN_CHAT_ID
+from scheduler_state import ScheduledMessage
 
 
-def check_new_year(bot: TeleBot) -> None:
-    today = datetime.now(UTC).date()
-    if today != date(year=today.year, month=12, day=31):
-        return
-    
-    with open(TIMEZONES_DATA_FILE) as file:
-        timezones_data: dict[str, list[int]] = json.load(file)
-    
-    for tz, uids in timezones_data.items():
-        schedule.every().day.at("00:00", tz).do(congratulate, bot=bot, user_ids=uids)
-
-
-def congratulate(bot: TeleBot, user_ids: list[int]):
-    mentions: list[str] = []
-    for uid in user_ids:
-        mention = get_mention(bot, uid)
-        if mention is not None:
-            mentions.append(mention)
-
+def greeting_messages(mentions: list[str]) -> tuple[ScheduledMessage, ...]:
+    """Return the greeting and emoji in send order."""
     if not mentions:
-        return schedule.CancelJob
-    
-    message0 = f"С НОВЫМ ГОДОМ, {", ".join(mentions)}!"
-    message1 = "\U0001F389"
-    
-    bot.send_message(MAIN_CHAT_ID, message0, "HTML")
-    bot.send_message(MAIN_CHAT_ID, message1)
+        return ()
 
-    return schedule.CancelJob
+    message = f"С НОВЫМ ГОДОМ, {', '.join(mentions)}!"
+    return (
+        ScheduledMessage(MAIN_CHAT_ID, message, "HTML"),
+        ScheduledMessage(MAIN_CHAT_ID, "\U0001F389"),
+    )

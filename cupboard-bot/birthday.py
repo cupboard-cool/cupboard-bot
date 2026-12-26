@@ -1,68 +1,60 @@
-import json
-from datetime import datetime, UTC, date
+"""Build the messages for birthdays and gift-chat changes."""
 
-from telebot import TeleBot
-
-from config import MAIN_CHAT_ID, GIFT_CHAT_ID, GIFT_PREP_DAYS, BIRTHDAYS_DATA_FILE
-from functions import get_mention
+from config import GIFT_CHAT_ID, MAIN_CHAT_ID
+from scheduler_state import ScheduledMessage
 
 
-def check_birthday(bot: TeleBot) -> None:
-    today = datetime.now(UTC).date()
+def greeting_messages(
+    mention: str | None, years: int, late: bool = False
+) -> tuple[ScheduledMessage | None, ScheduledMessage, ScheduledMessage]:
+    """Return the optional gift reminder, main greeting, and cake in send order."""
+    if late:
+        if not mention:
+            main_chat_message = 'Немного с опозданием, но с днём рождения! 🎉'
+        elif years % 5 == 0:
+            main_chat_message = (
+                f"Немного с опозданием, но с днём рождения и {years}-летием, {mention}!"
+            )
+        else:
+            main_chat_message = f"Немного с опозданием, но с днём рождения, {mention}! Тебе уже {years} :)"
 
-    with open(BIRTHDAYS_DATA_FILE) as file:
-        birthdays_data: dict[str, int] = json.load(file)
-
-    for bday, uid in birthdays_data.items():
-        birthday = date.fromisoformat(bday)
-        
-        delta = today - birthday.replace(year=today.year)
-        years = today.year - birthday.year
-
-        if delta.days >= 1:
-            unban(bot, uid)
-        elif delta.days == 0:
-            congratulate(bot, uid, years)
-        elif delta.days >= -GIFT_PREP_DAYS:
-            ban(bot, uid, -delta.days, years)
-
-
-def congratulate(bot: TeleBot, user_id: int, years: int) -> None:
-    mention = get_mention(bot, user_id)
-
-    gift_chat_message = f"У {mention} сегодня день рождения, не забудьте отправить подарки!"
-    bot.send_message(GIFT_CHAT_ID, gift_chat_message, "HTML")
-
-    if years % 5 == 0:
-        main_chat_message0 = f"Поздравляю с днём рождения и {years}-летием, {mention}!"
+        reminder = None
     else:
-        main_chat_message0 = f"С днём рождения, {mention}! Тебе уже {years} :)"
+        recipient = mention or 'нашего друга'
+        gift_chat_message = (
+            f"У {recipient} сегодня день рождения, не забудьте отправить подарки!"
+        )
+        reminder = ScheduledMessage(GIFT_CHAT_ID, gift_chat_message, "HTML")
 
-    main_chat_message1 = "\U0001F382"
-    bot.send_message(MAIN_CHAT_ID, main_chat_message0, "HTML")
-    bot.send_message(MAIN_CHAT_ID, main_chat_message1)
+        if not mention:
+            main_chat_message = 'С днём рождения! 🎉'
+        elif years % 5 == 0:
+            main_chat_message = (
+                f"Поздравляю с днём рождения и {years}-летием, {mention}!"
+            )
+        else:
+            main_chat_message = f"С днём рождения, {mention}! Тебе уже {years} :)"
+
+    return (
+        reminder,
+        ScheduledMessage(MAIN_CHAT_ID, main_chat_message, "HTML"),
+        ScheduledMessage(MAIN_CHAT_ID, "\U0001F382"),
+    )
 
 
-def ban(bot: TeleBot, user_id: int, prep_days: int, years: int) -> None:
-    if bot.get_chat_member(GIFT_CHAT_ID, user_id).status == "kicked":
-        return
-    
-    banned_successfully = bot.ban_chat_member(GIFT_CHAT_ID, user_id)
-
-    if banned_successfully:
-        mention = get_mention(bot, user_id)
-        message = (f"Через {prep_days} дня у {mention} день рождения ({years} лет), поэтому я ЗАБАНИЛ его, чтобы вы "
-                   f"смогли в тайне подготовить подарок. Удачи! :)")
-        bot.send_message(GIFT_CHAT_ID, message, "HTML")
+def ban_message(mention: str | None, prep_days: int, years: int) -> ScheduledMessage:
+    """Return the gift-chat announcement for a completed ban."""
+    mention = mention or 'нашего друга'
+    message = (
+        f"Через {prep_days} дня у {mention} день рождения ({years} лет), "
+        "поэтому я ЗАБАНИЛ его, чтобы вы смогли в тайне подготовить подарок. "
+        "Удачи! :)"
+    )
+    return ScheduledMessage(GIFT_CHAT_ID, message, "HTML")
 
 
-def unban(bot: TeleBot, user_id: int) -> None:
-    if bot.get_chat_member(GIFT_CHAT_ID, user_id).status != "kicked":
-        return
-    
-    unbanned_successfully = bot.unban_chat_member(GIFT_CHAT_ID, user_id)
-
-    if unbanned_successfully:
-        mention = get_mention(bot, user_id)
-        message = f"{mention} отметил день рождения и теперь разбанен."
-        bot.send_message(GIFT_CHAT_ID, message, "HTML")
+def unban_message(mention: str | None) -> ScheduledMessage:
+    """Return the gift-chat announcement for a completed unban."""
+    mention = mention or 'Наш друг'
+    message = f"{mention} отметил день рождения и теперь разбанен."
+    return ScheduledMessage(GIFT_CHAT_ID, message, "HTML")
