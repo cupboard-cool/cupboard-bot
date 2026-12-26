@@ -1,17 +1,13 @@
 import json
-import os
-import sys
 import unittest
-from contextlib import closing
 from datetime import UTC, date, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'cupboard-bot'))
-os.environ.setdefault('BOT_TOKEN', '123:test')
-os.environ.setdefault('MAIN_CHAT_ID', '-1001')
-os.environ.setdefault('GIFT_CHAT_ID', '-1002')
+from tests.bot_test_config import configure_bot
+
+configure_bot()
 
 import celebration_schedule as calendar
 from scheduler_state import SchedulerState
@@ -37,7 +33,7 @@ class CalendarTests(unittest.TestCase):
 
         jobs = list(calendar.new_year_operations(zones, start, end))
 
-        deadlines = [datetime.fromtimestamp(job.due, UTC) for job in jobs]
+        deadlines = [datetime.fromtimestamp(job.due_at, UTC) for job in jobs]
         self.assertEqual(deadlines, [
             datetime(2026, 12, 31, 10, tzinfo=UTC),
             datetime(2026, 12, 31, 18, 15, tzinfo=UTC),
@@ -66,7 +62,7 @@ class CalendarTests(unittest.TestCase):
         self.assertEqual(len(jobs), 1)
         self.assertEqual(jobs[0].occasion, date(2027, 1, 1))
         self.assertEqual(
-            datetime.fromtimestamp(jobs[0].due, UTC),
+            datetime.fromtimestamp(jobs[0].due_at, UTC),
             datetime(2026, 12, 31, 10, tzinfo=UTC),
         )
 
@@ -78,7 +74,7 @@ class CalendarTests(unittest.TestCase):
         )
 
         deadlines = {
-            job.kind: datetime.fromtimestamp(job.due, UTC) for job in jobs
+            job.kind: datetime.fromtimestamp(job.due_at, UTC) for job in jobs
         }
         self.assertEqual(deadlines, {
             'gift_ban': datetime(2026, 12, 29, 6, tzinfo=UTC),
@@ -100,8 +96,8 @@ class CalendarTests(unittest.TestCase):
 
         self.assertEqual(len(jobs), 1)
         self.assertEqual(jobs[0].kind, 'gift_ban')
-        self.assertEqual(jobs[0].due, start.timestamp())
-        self.assertEqual(jobs[0].expires, end.timestamp())
+        self.assertEqual(jobs[0].due_at, start.timestamp())
+        self.assertEqual(jobs[0].expires_at, end.timestamp())
 
     def test_restart_plans_missed_jobs_once(self) -> None:
         directory = Path(self.enterContext(TemporaryDirectory()))
@@ -121,12 +117,12 @@ class CalendarTests(unittest.TestCase):
             )
         )
         first = datetime(2026, 12, 28, 8, tzinfo=UTC)
-        with closing(SchedulerState(path)) as state:
+        with SchedulerState(path) as state:
             calendar.plan_celebrations(state, first)
             self.assertIsNone(state.next_operation())
 
         restarted = datetime(2027, 1, 3, 8, tzinfo=UTC)
-        with closing(SchedulerState(path)) as state:
+        with SchedulerState(path) as state:
             for kind in ('gift_ban', 'new_year', 'birthday', 'gift_unban'):
                 calendar.plan_celebrations(state, restarted)
                 pending = state.next_operation()
@@ -152,10 +148,10 @@ class CalendarTests(unittest.TestCase):
                 BIRTHDAYS_DATA_FILE=str(directory / 'birthdays.json'),
                 TIMEZONES_DATA_FILE=str(zones),
             ),
-            closing(SchedulerState(':memory:')) as state,
+            SchedulerState(':memory:') as state,
         ):
             self.assertEqual(calendar.plan_celebrations(state, now), due)
             pending = state.next_operation()
             assert pending is not None
-            self.assertEqual(pending.operation.due, due)
-            self.assertEqual(pending.ready_at, due - 60)
+            self.assertEqual(pending.operation.due_at, due)
+            self.assertEqual(pending.next_attempt_at, due - 60)

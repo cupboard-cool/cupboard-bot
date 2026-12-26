@@ -8,6 +8,8 @@ import time
 from ctypes import wintypes
 from select import select
 from threading import Event
+from types import TracebackType
+from typing import Self
 
 
 class DeadlineWait:
@@ -17,6 +19,17 @@ class DeadlineWait:
 
     def __init__(self) -> None:
         self._stop = Event()
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        self.close()
 
     def stopped(self) -> bool:
         """Return whether shutdown has been requested."""
@@ -179,7 +192,7 @@ class WindowsDeadline(DeadlineWait):
         self.close_handle(self.event)
 
 
-def deadline_wait() -> DeadlineWait:
+def create_timer() -> DeadlineWait:
     """Select the system timer available for this platform."""
     if sys.platform == 'win32':
         return WindowsDeadline()

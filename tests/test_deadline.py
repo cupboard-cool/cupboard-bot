@@ -1,27 +1,27 @@
-import sys
 import unittest
-from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event, Thread
 from time import time
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'cupboard-bot'))
+from tests.bot_test_config import configure_bot
 
-from deadline import deadline_wait
+configure_bot()
+
+from deadline import create_timer
 from scheduler_state import scheduler_lock
 
 
 class DeadlineTests(unittest.TestCase):
     def test_wait_wakes_at_the_absolute_deadline(self) -> None:
-        with closing(deadline_wait()) as timer:
+        with create_timer() as timer:
             target = time() + 0.1
             self.assertFalse(timer.wait(target))
             self.assertGreaterEqual(time(), target - 0.001)
             self.assertLess(time() - target, 1)
 
     def test_stop_interrupts_a_far_future_wait(self) -> None:
-        with closing(deadline_wait()) as timer:
+        with create_timer() as timer:
             started = Event()
             results: list[bool] = []
 

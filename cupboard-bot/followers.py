@@ -1,14 +1,9 @@
-"""Support chat commands, mentions, and follower storage."""
-
 import json
 import os
-from difflib import get_close_matches
-from html import escape
 from pathlib import Path
-from random import getrandbits
 from tempfile import NamedTemporaryFile
 from threading import Lock
-from typing import Optional, TypedDict
+from typing import TypedDict
 
 import telebot
 
@@ -26,14 +21,6 @@ class FollowerData(TypedDict):
 
 
 _followers_lock = Lock()
-
-
-def try_todo(action: Optional[str]) -> bool:
-    for exception in messages.exceptions_list:
-        if action == exception['text']:
-            return exception['answer']
-
-    return bool(getrandbits(1))
 
 
 def _read_followers(path: Path) -> FollowerData:
@@ -81,11 +68,11 @@ def follow_notifications(user_id: str) -> str:
             _follower_user_id(follower) == user_id for follower in followers
         )
         if already_following:
-            return messages.error_follow_response
+            return messages.ERROR_FOLLOW_RESPONSE
 
         followers.append({'user_id': user_id})
         _write_followers(path, data)
-    return messages.successful_follow_response
+    return messages.SUCCESSFUL_FOLLOW_RESPONSE
 
 
 def unfollow_notifications(user_id: str) -> str:
@@ -99,42 +86,11 @@ def unfollow_notifications(user_id: str) -> str:
             if _follower_user_id(follower) != user_id
         ]
         if len(remaining) == len(followers):
-            return messages.error_unfollow_response
+            return messages.ERROR_UNFOLLOW_RESPONSE
 
         data['followers'] = remaining
         _write_followers(path, data)
-    return messages.successful_unfollow_response
-
-
-def get_mention(
-    bot: telebot.TeleBot,
-    user_id: int,
-    *,
-    retry_errors: bool = False,
-    parse_mode: str | None = None,
-) -> Optional[str]:
-    """Resolve a username or profile link for a Telegram user."""
-    try:
-        chat_info = bot.get_chat(user_id)
-        username = chat_info.username
-
-        if username:
-            return f"@{username}"
-
-        name = str(chat_info.first_name)
-        if parse_mode == 'HTML':
-            name = escape(name)
-        return f'<a href="tg://user?id={user_id}">{name}</a>'
-    except telebot.apihelper.ApiTelegramException as error:
-        missing_user = (
-            error.error_code == 400
-            and error.description.lower().endswith(
-                ('chat not found', 'user not found')
-            )
-        )
-        if retry_errors and not (missing_user or error.error_code == 403):
-            raise
-        return None
+    return messages.SUCCESSFUL_UNFOLLOW_RESPONSE
 
 
 def notify_followers(bot: telebot.TeleBot, message: str) -> None:
@@ -148,15 +104,3 @@ def notify_followers(bot: telebot.TeleBot, message: str) -> None:
                 bot.send_message(chat_id, message)
     else:
         print('No followers')
-
-
-def include_name_trigger(message: telebot.types.Message) -> bool:
-    if message.text is None:
-        return False
-
-    message_words = message.text.split()
-
-    return any(
-        trigger in message_words or get_close_matches(trigger, message_words)
-        for trigger in messages.name_triggers
-    )

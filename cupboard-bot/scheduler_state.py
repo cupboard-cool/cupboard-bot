@@ -8,7 +8,8 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import Literal, NamedTuple
+from types import TracebackType
+from typing import Literal, NamedTuple, Self
 
 OperationKind = Literal['birthday', 'gift_ban', 'gift_unban', 'new_year']
 NEW_YEAR_PREP_SECONDS = 60
@@ -46,21 +47,21 @@ class Operation:
 
     key: str
     kind: OperationKind
-    due: float
+    due_at: float
     user_ids: tuple[int, ...]
     occasion: date
     age: int = 0
-    expires: float | None = None
+    expires_at: float | None = None
 
     @property
     def first_attempt_at(self) -> float:
         """Return when the scheduler can begin the job."""
         if self.kind == 'new_year':
-            return self.due - NEW_YEAR_PREP_SECONDS
-        return self.due
+            return self.due_at - NEW_YEAR_PREP_SECONDS
+        return self.due_at
 
 
-class Message(NamedTuple):
+class ScheduledMessage(NamedTuple):
     """Describe one Telegram message in a job's ordered sequence."""
 
     chat_id: str
@@ -73,11 +74,39 @@ class PendingOperation:
     """Describe where the scheduler should resume an unfinished job."""
 
     operation: Operation
-    ready_at: float
+    next_attempt_at: float
     step: int
     failures: int
-    messages: tuple[Message, ...] | None
-    change_time: float | None
+    messages: tuple[ScheduledMessage, ...] | None
+    membership_changed_at: float | None
+
+
+def _read_pending_operation(row: sqlite3.Row) -> PendingOperation:
+    operation = Operation(
+        key=row['key'],
+        kind=row['kind'],
+        due_at=row['due'],
+        user_ids=tuple(json.loads(row['user_ids'])),
+        occasion=date.fromisoformat(row['occasion']),
+        age=row['age'],
+        expires_at=row['expires'],
+    )
+
+    stored_messages = row['messages']
+    messages = None
+    if stored_messages is not None:
+        messages = tuple(
+            ScheduledMessage(*message) for message in json.loads(stored_messages)
+        )
+
+    return PendingOperation(
+        operation=operation,
+        next_attempt_at=row['ready_at'],
+        step=row['step'],
+        failures=row['failures'],
+        messages=messages,
+        membership_changed_at=row['change_time'],
+    )
 
 
 class SchedulerState:
@@ -93,6 +122,17 @@ class SchedulerState:
         except BaseException:
             self.close()
             raise
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        self.close()
 
     def close(self) -> None:
         """Close the worker's database connection."""
@@ -130,11 +170,11 @@ class SchedulerState:
             {
                 'key': operation.key,
                 'kind': operation.kind,
-                'due': operation.due,
+                'due': operation.due_at,
                 'user_ids': json.dumps(operation.user_ids),
                 'occasion': operation.occasion.isoformat(),
                 'age': operation.age,
-                'expires': operation.expires,
+                'expires': operation.expires_at,
                 'ready_at': operation.first_attempt_at,
             }
             for operation in operations
@@ -179,31 +219,7 @@ class SchedulerState:
         if row is None:
             return None
 
-        operation = Operation(
-            key=row['key'],
-            kind=row['kind'],
-            due=row['due'],
-            user_ids=tuple(json.loads(row['user_ids'])),
-            occasion=date.fromisoformat(row['occasion']),
-            age=row['age'],
-            expires=row['expires'],
-        )
-
-        stored_messages = row['messages']
-        messages = None
-        if stored_messages is not None:
-            messages = tuple(
-                Message(*message) for message in json.loads(stored_messages)
-            )
-
-        return PendingOperation(
-            operation=operation,
-            ready_at=row['ready_at'],
-            step=row['step'],
-            failures=row['failures'],
-            messages=messages,
-            change_time=row['change_time'],
-        )
+        return _read_pending_operation(row)
 
     def checkpoint(
         self,
@@ -211,7 +227,7 @@ class SchedulerState:
         step: int,
         *,
         complete: bool = False,
-        change_time: float | None = None,
+        membership_changed_at: float | None = None,
         chat_limit: tuple[str, float] | None = None,
     ) -> None:
         """Save a successful step and any resulting per-chat limit."""
@@ -229,7 +245,7 @@ class SchedulerState:
                     'key': key,
                     'step': step,
                     'complete': complete,
-                    'change_time': change_time,
+                    'change_time': membership_changed_at,
                 },
             )
 
@@ -247,7 +263,7 @@ class SchedulerState:
     def prepare_messages(
         self,
         key: str,
-        messages: tuple[Message, ...],
+        messages: tuple[ScheduledMessage, ...],
     ) -> None:
         """Save the message sequence or finish a job with no messages."""
         with self.db:

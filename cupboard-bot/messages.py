@@ -1,10 +1,9 @@
 from typing import TypedDict
 
 
-class TriggerMessage(TypedDict):
-    trigger_message_array: tuple[str, ...]
-    response_message_array: tuple[str, ...]
-    action: str
+class ResponseRule(TypedDict):
+    triggers: tuple[str, ...]
+    responses: tuple[str, ...]
 
 
 class ActionException(TypedDict):
@@ -12,8 +11,8 @@ class ActionException(TypedDict):
     answer: bool
 
 
-goodmorning_message_dictionary: TriggerMessage = {
-    'trigger_message_array': (
+GOOD_MORNING: ResponseRule = {
+    'triggers': (
         'доброе утро',
         'доблаи утро',
         'доблае утла',
@@ -23,7 +22,7 @@ goodmorning_message_dictionary: TriggerMessage = {
         'утрицько',
         'привет',
     ),
-    'response_message_array': (
+    'responses': (
         'Доблае утра :3',
         'Доблае утла ' + u'\u270b',
         'Доблае утло ^_^',
@@ -31,11 +30,10 @@ goodmorning_message_dictionary: TriggerMessage = {
         'Утричко! ' + u'\u270b',
         'Доблае утлицька! :3',
     ),
-    'action': 'goodmorning'
 }
 
-keepit_message_dictionary: TriggerMessage = {
-    'trigger_message_array': (
+KEEP_IT: ResponseRule = {
+    'triggers': (
         'держи мандаринку',
         'держи латук',
         'держи печенье',
@@ -49,7 +47,7 @@ keepit_message_dictionary: TriggerMessage = {
         'делзы borger',
         'держи borger',
     ),
-    'response_message_array': (
+    'responses': (
         'Спасибо! :3',
         'Пасиба :3',
         'Спясибя! :3',
@@ -60,16 +58,15 @@ keepit_message_dictionary: TriggerMessage = {
         'Пасиба! ^_^',
         'Спясибя ^_^',
     ),
-    'action': 'keepit'
 }
 
-hug_message_dictionary: TriggerMessage = {
-    'trigger_message_array': (
+HUG: ResponseRule = {
+    'triggers': (
         'обнял',
         'обняль',
         'абнял',
     ),
-    'response_message_array': (
+    'responses': (
         '/me обнял {0} >~<',
         '/me засмущялся >~<',
         '/me прижал к себе {0} peepoLove',
@@ -80,11 +77,10 @@ hug_message_dictionary: TriggerMessage = {
         '/me обнял {0} ʕ￫ᴥ￩ʔ',
         '/me абняль {0} <3',
     ),
-    'action': 'hug'
 }
 
-bot_i_love_u_message_dictionary: TriggerMessage = {
-    'trigger_message_array': (
+LOVE: ResponseRule = {
+    'triggers': (
         'я тебя люблю',
         'я тебя обожаю',
         'ты мне нравишься',
@@ -94,7 +90,7 @@ bot_i_love_u_message_dictionary: TriggerMessage = {
         'я тибя очень люблю',
         'я тибя обожаю',
     ),
-    'response_message_array': (
+    'responses': (
         'Ты мне тоже очень нравишься! :3',
         'Я тебя тоже очень люблю! :3',
         'Спасибо, ты тоже мне очень нравишься :3',
@@ -112,17 +108,16 @@ bot_i_love_u_message_dictionary: TriggerMessage = {
         'Σ>―(〃°ω°〃)♡→',
         'Я тоже люблю тебя, больше чем себя! :3',
     ),
-    'action': 'botILoveU'
 }
 
-botiscool_message_dictionary: TriggerMessage = {
-    'trigger_message_array': (
+BOT_COMPLIMENT: ResponseRule = {
+    'triggers': (
         'ты крутой',
         'ты такой крутой',
         'ты такой классный',
         'ты классный',
     ),
-    'response_message_array': (
+    'responses': (
         'Спасибо, ты тоже очень крутой! ^_^',
         'Спасибо, ты тозе очень клутой :3',
         'Спасибо, ты тоже очень-очень крутой! <3',
@@ -133,30 +128,28 @@ botiscool_message_dictionary: TriggerMessage = {
         'Спасибо, ты тозе очень клутой <3',
         'Спасибо, ты тоже очень-очень крутой! ^_^',
     ),
-    'action': 'botiscool'
 }
 
-goodnight_message_dictionary: TriggerMessage = {
-    'trigger_message_array': (
+GOOD_NIGHT: ResponseRule = {
+    'triggers': (
         'спокойной ночи',
         'сладких снов',
     ),
-    'response_message_array': (
+    'responses': (
         'Спакойнай ночи :3',
         'Сладких снов ' + u'\U0001F634',
         'Спакойнай ноци ^_^',
         'Сладких сноф! :3',
         'Спакойнай ноци ' + u'\U0001F634',
     ),
-    'action': 'goodnight'
 }
 
-respect_message_dictionary: TriggerMessage = {
-    'trigger_message_array': (
+RESPECT: ResponseRule = {
+    'triggers': (
         'ты меня уважаешь',
         'ты миня увазаис',
     ),
-    'response_message_array': (
+    'responses': (
         'Канесна, и тибя, и пцёлак! :3',
         'Конечно, а как же иначе?',
         'Дя! :3',
@@ -164,16 +157,15 @@ respect_message_dictionary: TriggerMessage = {
         'Уважаю!',
         'Хмм.. Дай-ка подумать.. Хотя чего тут думать?! Канешна уважаю! ^_^',
     ),
-    'action': 'respect'
 }
 
-whatsup_message_dictionary: TriggerMessage = {
-    'trigger_message_array': (
+WHATS_UP: ResponseRule = {
+    'triggers': (
         'как дела',
         'как ты',
         'ты как',
     ),
-    'response_message_array': (
+    'responses': (
         'У миня фсё халасо :3',
         'У меня фсё хорошо!',
         'Всё отлично ^_^',
@@ -183,22 +175,21 @@ whatsup_message_dictionary: TriggerMessage = {
         'Я атлицна сибя цюствую!',
         'Капиц, всё халасо, спасибо, что безпакоисся! :3',
     ),
-    'action': 'whatsup'
 }
 
-trigger_message_dictionaries_list = (
-    goodmorning_message_dictionary,
-    keepit_message_dictionary,
-    hug_message_dictionary,
-    bot_i_love_u_message_dictionary,
-    botiscool_message_dictionary,
-    goodnight_message_dictionary,
-    respect_message_dictionary,
-    whatsup_message_dictionary,
+DIRECTED_RULES = (
+    GOOD_MORNING,
+    KEEP_IT,
+    HUG,
+    LOVE,
+    BOT_COMPLIMENT,
+    GOOD_NIGHT,
+    RESPECT,
+    WHATS_UP,
 )
 
-sneeze_message_dictionary: TriggerMessage = {
-    'trigger_message_array': (
+SNEEZE: ResponseRule = {
+    'triggers': (
         'апчхи',
         'чих',
         'апцьхи',
@@ -209,7 +200,7 @@ sneeze_message_dictionary: TriggerMessage = {
         'цихнул',
         'цихнула',
     ),
-    'response_message_array': (
+    'responses': (
         'Будь здалов!',
         'Будь здоров! :3',
         'Будь здоров!',
@@ -217,23 +208,23 @@ sneeze_message_dictionary: TriggerMessage = {
         'Будь здороф!',
         'Будь здароф :3',
     ),
-    'action': 'sneeze'
 }
 
-nontarget_trigger_message_dictionaries_list = (
-    sneeze_message_dictionary,
-    sneeze_message_dictionary,
-)
+PASSIVE_RULES = (SNEEZE,)
 
-successful_follow_response = 'Вы успесна падписались на апавесенние.'
-successful_unfollow_response = 'Вы успесна атписались ат апавесенния.'
-error_follow_response = 'Асыбка! Вы узе падписаны на апавесенние.'
-error_unfollow_response = 'Асыбка! Вы исё не падписаны на апавесенние.'
+TRY_PROMPT = 'Что ты вообще пытаешься сделать? O.O'
+TRY_SUCCESS = 'получилось'
+TRY_FAILURE = 'не получилось'
+TRY_REPLY = 'У {mention} {result} {action} {kaomoji}'
 
-name_triggers = ('шкафовчянин', 'шкафавчянин', 'шкафовцянин', 'шкафавцянин')
-forbidden = (',', '.', '?', '!', ':', ';', '-', '—')
+SUCCESSFUL_FOLLOW_RESPONSE = 'Вы успесна падписались на апавесенние.'
+SUCCESSFUL_UNFOLLOW_RESPONSE = 'Вы успесна атписались ат апавесенния.'
+ERROR_FOLLOW_RESPONSE = 'Асыбка! Вы узе падписаны на апавесенние.'
+ERROR_UNFOLLOW_RESPONSE = 'Асыбка! Вы исё не падписаны на апавесенние.'
 
-exceptions_list: list[ActionException] = [
+BOT_NAMES = ('шкафовчянин', 'шкафавчянин', 'шкафовцянин', 'шкафавцянин')
+
+ACTION_EXCEPTIONS: list[ActionException] = [
     {'text': 'обижаться на антошку', 'answer': True},
     {'text': 'абижаца на антошку', 'answer': True},
 ]

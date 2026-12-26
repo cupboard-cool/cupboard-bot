@@ -4,22 +4,23 @@ import signal
 import sys
 import threading
 from _thread import interrupt_main
-from contextlib import closing
-from difflib import get_close_matches
 from random import choice
 from types import FrameType
-from typing import Optional
 
 import telebot
 from kaomoji.kaomoji import Kaomoji
 from telebot import BaseMiddleware, TeleBot
 
-import functions
+import conversation
+import followers
+import mentions
 import messages
 from config import BOT_TOKEN, SCHEDULER_DATA_FILE
-from deadline import DeadlineWait, deadline_wait
+from deadline import DeadlineWait, create_timer
 from scheduler import CelebrationScheduler
 from scheduler_state import SchedulerState, scheduler_lock
+
+IGNORED_PUNCTUATION = (',', '.', '?', '!', ':', ';', '-', '—')
 
 try:
     bot = TeleBot(token=BOT_TOKEN, use_class_middlewares=True)
@@ -28,7 +29,7 @@ except ValueError:
     sys.exit()
 
 
-class Middleware(BaseMiddleware):
+class MessageNormalizationMiddleware(BaseMiddleware):
     """Normalize punctuation in chat messages."""
 
     def __init__(self) -> None:
@@ -38,22 +39,25 @@ class Middleware(BaseMiddleware):
     def pre_process(
         self, message: telebot.types.Message, data: dict[str, object]
     ) -> None:
-        for symbol in messages.forbidden:
-            if message.text is not None and symbol in message.text:
+        if message.text is None:
+            return
+
+        for symbol in IGNORED_PUNCTUATION:
+            if symbol in message.text:
                 message.text = message.text.replace(symbol, "").lower()
 
     def post_process(
         self,
         message: telebot.types.Message,
         data: dict[str, object],
-        exception: Optional[Exception] = None,
+        exception: Exception | None = None,
     ) -> None:
         pass
 
 
-bot.setup_middleware(Middleware())
+bot.setup_middleware(MessageNormalizationMiddleware())
 
-kao = Kaomoji()
+kaomoji_generator = Kaomoji()
 
 
 @bot.message_handler(commands=['try'])
@@ -63,20 +67,22 @@ def try_command(message: telebot.types.Message) -> None:
 
     split_message = message.text.split(' ', 1)
     action = split_message[1] if len(split_message) > 1 else None
-    mention = functions.get_mention(bot, message.from_user.id)
+    mention = mentions.get_mention(bot, message.from_user.id)
 
     if action is None:
-        text = 'Что ты вообще пытаешься сделать? O.O'
+        text = messages.TRY_PROMPT
     else:
-        is_successful = functions.try_todo(action)
+        is_successful = conversation.attempt_action(action)
 
-        result = 'получилось' if is_successful else 'не получилось'
-        kao_categories = (
+        result = messages.TRY_SUCCESS if is_successful else messages.TRY_FAILURE
+        categories = (
             ['joy', 'love'] if is_successful else ['indifference', 'sadness']
         )
 
-        kaomoji = kao.create(category=choice(kao_categories))
-        text = f'У {mention} {result} {action} {kaomoji}'
+        kaomoji = kaomoji_generator.create(category=choice(categories))
+        text = messages.TRY_REPLY.format(
+            mention=mention, result=result, action=action, kaomoji=kaomoji
+        )
 
     bot.reply_to(message, text)
 
@@ -87,7 +93,7 @@ def follow_command(message: telebot.types.Message) -> None:
         return
 
     user_id = str(message.from_user.id)
-    response = functions.follow_notifications(user_id)
+    response = followers.follow_notifications(user_id)
 
     bot.send_message(user_id, response)
 
@@ -98,84 +104,41 @@ def unfollow_command(message: telebot.types.Message) -> None:
         return
 
     user_id = str(message.from_user.id)
-    response = functions.unfollow_notifications(user_id)
+    response = followers.unfollow_notifications(user_id)
 
     bot.send_message(user_id, response)
 
 
+def mentions_bot(message: telebot.types.Message) -> bool:
+    return message.text is not None and conversation.is_bot_mentioned(message.text)
+
+
 @bot.message_handler(
-    func=functions.include_name_trigger,
+    func=mentions_bot,
     content_types=['text'],
     chat_types=['group', 'supergroup'],
 )
 @bot.message_handler(content_types=['text'], chat_types=['private'])
-def any_message_handler(
+def handle_text_message(
     message: telebot.types.Message,
-) -> Optional[telebot.types.Message]:
+) -> telebot.types.Message | None:
     if message.text is None:
         return None
 
     chat_id = message.chat.id
-    mention = functions.get_mention(bot, chat_id)
+    mention = mentions.get_mention(bot, chat_id)
     username = mention if mention is not None else 'unknown'
-    message_text = message.text.lower()
+    rule = conversation.find_response_rule(message.text.lower())
+    if rule is None:
+        return None
 
-    # Check for messages directed to the bot.
-    for rule in messages.trigger_message_dictionaries_list:
-        triggers = rule['trigger_message_array']
-        matches_trigger = any(trigger in message_text for trigger in triggers)
-
-        close_trigger_matches = get_close_matches(
-            word=message_text,
-            possibilities=triggers,
-            n=1,
-            cutoff=0.7,
-        )
-
-        if matches_trigger or close_trigger_matches:
-            response = choice(rule['response_message_array']).format(username)
-            return bot.send_message(chat_id, response)
-
-    # Check for messages that merit a reply on their own.
-    for rule in messages.nontarget_trigger_message_dictionaries_list:
-        triggers = rule['trigger_message_array']
-        trigger_matches = [
-            {'text': trigger, 'action': rule['action']}
-            for trigger in triggers
-            if trigger in message_text
-        ]
-
-        close_trigger_matches = get_close_matches(
-            word=message_text,
-            possibilities=triggers,
-            n=1,
-            cutoff=0.7,
-        )
-
-        if trigger_matches or close_trigger_matches:
-            if (
-                trigger_matches[0]['action'] != 'sneeze'
-                or get_close_matches(
-                    word=message_text,
-                    possibilities=triggers,
-                    n=1,
-                    cutoff=1,
-                )
-            ):
-                response = choice(rule['response_message_array']).format(
-                    username
-                )
-                return bot.send_message(chat_id, response)
-
-    return None
+    response = choice(rule['responses']).format(username)
+    return bot.send_message(chat_id, response)
 
 
 def main() -> None:
     """Run the bot with exclusive access to its scheduler database."""
-    with (
-        scheduler_lock(SCHEDULER_DATA_FILE),
-        closing(deadline_wait()) as timer,
-    ):
+    with scheduler_lock(SCHEDULER_DATA_FILE), create_timer() as timer:
         print("Program started.")
         run_bot(timer)
 
@@ -186,7 +149,7 @@ def run_bot(timer: DeadlineWait) -> None:
 
     def run_scheduler() -> None:
         try:
-            with closing(SchedulerState(SCHEDULER_DATA_FILE)) as state:
+            with SchedulerState(SCHEDULER_DATA_FILE) as state:
                 scheduler = CelebrationScheduler(bot, state)
                 scheduler.run(timer.wait, timer.stopped)
         except Exception as error:

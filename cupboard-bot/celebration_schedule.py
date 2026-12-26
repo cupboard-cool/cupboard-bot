@@ -117,11 +117,11 @@ def _birthday_jobs_for_year(
         return Operation(
             key=f'{kind}:{birthday}:{user_id}',
             kind=kind,
-            due=due.timestamp(),
+            due_at=due.timestamp(),
             user_ids=(user_id,),
             occasion=birthday,
             age=year - born.year,
-            expires=expires.timestamp() if expires is not None else None,
+            expires_at=expires.timestamp() if expires is not None else None,
         )
 
     if start <= greeting_at < end:
@@ -164,7 +164,7 @@ def new_year_operations(
                 yield Operation(
                     key=f'new_year:{year}:{zone_name}',
                     kind='new_year',
-                    due=due.timestamp(),
+                    due_at=due.timestamp(),
                     user_ids=tuple(user_ids),
                     occasion=occasion,
                 )

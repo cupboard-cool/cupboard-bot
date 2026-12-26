@@ -13,9 +13,9 @@ import birthday
 import new_year
 from celebration_schedule import daily_boundary, plan_celebrations
 from config import GIFT_CHAT_ID
-from functions import get_mention
+from mentions import get_mention
 from scheduler_state import (
-    Message,
+    ScheduledMessage,
     Operation,
     PendingOperation,
     SchedulerState,
@@ -51,24 +51,24 @@ class CelebrationScheduler:
         self,
         bot: TeleBot,
         state: SchedulerState,
-        clock: Callable[[], float] = time,
-        elapsed: Callable[[], float] = monotonic,
+        wall_clock: Callable[[], float] = time,
+        monotonic_clock: Callable[[], float] = monotonic,
     ) -> None:
         self.bot = bot
         self.state = state
-        self.clock = clock
-        self.elapsed = elapsed
+        self.wall_clock = wall_clock
+        self.monotonic_clock = monotonic_clock
 
-        now = clock()
-        elapsed_now = elapsed()
+        now = wall_clock()
+        monotonic_now = monotonic_clock()
         # Restore the saved UTC limits on the process's elapsed-time clock.
-        self.chat_ready_elapsed = {
-            chat_id: elapsed_now + (available_at - now)
+        self.chat_deadlines = {
+            chat_id: monotonic_now + (available_at - now)
             for chat_id, available_at in state.chat_limits(now).items()
         }
         self.rate_limited_until = state.rate_limited_until()
         rate_limit_remaining = max(0, self.rate_limited_until - now)
-        self.rate_limit_elapsed = elapsed_now + rate_limit_remaining
+        self.rate_limit_deadline = monotonic_now + rate_limit_remaining
 
     def run(
         self,
@@ -76,43 +76,46 @@ class CelebrationScheduler:
         stopped: Callable[[], bool],
     ) -> None:
         """Plan or advance due work, then wait for a deadline or stop."""
-        next_plan_at = self.clock()
+        next_refresh_at = self.wall_clock()
         planning_failures = 0
         pending = self.state.next_operation()
 
         while not stopped():
-            now = self.clock()
-            if now >= next_plan_at:
-                try:
-                    now_utc = datetime.fromtimestamp(now, UTC)
-                    next_plan_at = plan_celebrations(self.state, now_utc)
-                except (OSError, ValueError, TypeError) as error:
-                    delay = retry_delay(planning_failures)
-                    next_plan_at = self.clock() + delay
-                    planning_failures += 1
-                    logger.error('Cannot plan celebrations yet: %s', error)
-                else:
-                    planning_failures = 0
+            now = self.wall_clock()
+            if now >= next_refresh_at:
+                next_refresh_at, planning_failures = self._refresh_calendar(
+                    now, planning_failures
+                )
                 pending = self.state.next_operation()
                 continue
 
-            next_deadline = next_plan_at
+            deadline = next_refresh_at
             if pending is not None:
-                elapsed_now = self.elapsed()
-                rate_remaining = max(0, self.rate_limit_elapsed - elapsed_now)
-                ready_at = max(
-                    pending.ready_at,
-                    self.rate_limited_until,
-                    now + rate_remaining,
-                )
-                if ready_at <= now:
+                attempt_at = self._next_attempt_at(pending, now)
+                if attempt_at <= now:
                     self._attempt_step(pending, stopped)
                     pending = self.state.next_operation()
                     continue
-                next_deadline = min(next_deadline, ready_at)
+                deadline = min(deadline, attempt_at)
 
-            if wait(next_deadline):
+            if wait(deadline):
                 return
+
+    def _refresh_calendar(self, now: float, failures: int) -> tuple[float, int]:
+        """Return the next refresh time and consecutive planning failures."""
+        try:
+            now_utc = datetime.fromtimestamp(now, UTC)
+            next_check = plan_celebrations(self.state, now_utc)
+        except (OSError, ValueError, TypeError) as error:
+            retry_at = self.wall_clock() + retry_delay(failures)
+            logger.error('Cannot plan celebrations yet: %s', error)
+            return retry_at, failures + 1
+        return next_check, 0
+
+    def _next_attempt_at(self, pending: PendingOperation, now: float) -> float:
+        # A wall-clock jump must not shorten Telegram's retry interval.
+        remaining = max(0, self.rate_limit_deadline - self.monotonic_clock())
+        return max(pending.next_attempt_at, self.rate_limited_until, now + remaining)
 
     def _attempt_step(
         self,
@@ -134,7 +137,7 @@ class CelebrationScheduler:
         error: Exception,
     ) -> None:
         delay = retry_delay(pending.failures)
-        now = self.clock()
+        now = self.wall_clock()
         shared_limit = None
         error_code = None
 
@@ -145,7 +148,7 @@ class CelebrationScheduler:
                 delay = max(delay, parameters.get('retry_after', 0))
                 shared_limit = now + delay
                 self.rate_limited_until = shared_limit
-                self.rate_limit_elapsed = self.elapsed() + delay
+                self.rate_limit_deadline = self.monotonic_clock() + delay
 
         key = pending.operation.key
         self.state.retry(key, now + delay, shared_limit)
@@ -161,30 +164,28 @@ class CelebrationScheduler:
         pending: PendingOperation,
         stopped: Callable[[], bool],
     ) -> None:
-        operation = pending.operation
         if pending.messages is not None:
-            self._send_next_message(pending, pending.messages)
+            self._send_next_message(pending)
+            return
+
+        operation = pending.operation
+        if operation.kind == 'birthday':
+            self._prepare_birthday_messages(operation)
         elif operation.kind == 'new_year':
             self._prepare_new_year_messages(operation, stopped)
-        elif operation.kind == 'birthday':
-            user_id = operation.user_ids[0]
-            mention = self._get_greeting_mention(user_id)
-            messages = birthday.greeting_messages(mention, operation.age)
-            self.state.prepare_messages(operation.key, messages)
         else:
             self._advance_gift_change(pending)
 
-    def _send_next_message(
-        self,
-        pending: PendingOperation,
-        messages: tuple[Message, ...],
-    ) -> None:
-        message = messages[pending.step]
+    def _send_next_message(self, pending: PendingOperation) -> None:
+        messages = pending.messages
+        assert messages is not None
+        message_index = pending.step
+        message = messages[message_index]
         key = pending.operation.key
-        chat_ready = self.chat_ready_elapsed.get(message.chat_id, 0)
-        remaining = chat_ready - self.elapsed()
+        chat_ready = self.chat_deadlines.get(message.chat_id, 0)
+        remaining = chat_ready - self.monotonic_clock()
         if remaining > 0:
-            self.state.defer(key, self.clock() + remaining)
+            self.state.defer(key, self.wall_clock() + remaining)
             return
 
         sent = self.bot.send_message(
@@ -196,19 +197,24 @@ class CelebrationScheduler:
         if not sent:
             raise TelegramOperationRejected('send_message failed')
 
-        next_step = pending.step + 1
-        self.chat_ready_elapsed[message.chat_id] = (
-            self.elapsed() + CHAT_INTERVAL_SECONDS
+        next_index = message_index + 1
+        self.chat_deadlines[message.chat_id] = (
+            self.monotonic_clock() + CHAT_INTERVAL_SECONDS
         )
         self.state.checkpoint(
             key,
-            next_step,
-            complete=next_step == len(messages),
+            next_index,
+            complete=next_index == len(messages),
             chat_limit=(
                 message.chat_id,
-                self.clock() + CHAT_INTERVAL_SECONDS,
+                self.wall_clock() + CHAT_INTERVAL_SECONDS,
             ),
         )
+
+    def _prepare_birthday_messages(self, operation: Operation) -> None:
+        mention = self._get_greeting_mention(operation.user_ids[0])
+        messages = birthday.greeting_messages(mention, operation.age)
+        self.state.prepare_messages(operation.key, messages)
 
     def _prepare_new_year_messages(
         self,
@@ -239,19 +245,21 @@ class CelebrationScheduler:
         user_id = operation.user_ids[0]
         should_ban = operation.kind == 'gift_ban'
 
+        membership_stage = pending.step
         change_expired = (
-            pending.step < ANNOUNCE_CHANGE
-            and operation.expires is not None
-            and self.clock() >= operation.expires
+            membership_stage < ANNOUNCE_CHANGE
+            and operation.expires_at is not None
+            and self.wall_clock() >= operation.expires_at
         )
         if change_expired:
-            self.state.checkpoint(operation.key, pending.step, complete=True)
+            self.state.checkpoint(
+                operation.key, membership_stage, complete=True
+            )
             return
 
-        if pending.step == CHECK_MEMBERSHIP:
+        if membership_stage == CHECK_MEMBERSHIP:
             member = self.bot.get_chat_member(GIFT_CHAT_ID, user_id)
             is_banned = member.status == 'kicked'
-            # Save the intent before making a request we may have to retry.
             self.state.checkpoint(
                 operation.key,
                 CHANGE_MEMBERSHIP,
@@ -259,35 +267,42 @@ class CelebrationScheduler:
             )
             return
 
-        if pending.step == CHANGE_MEMBERSHIP:
-            change_time = self.clock()
-            if should_ban:
-                changed = self.bot.ban_chat_member(GIFT_CHAT_ID, user_id)
-            else:
-                changed = self.bot.unban_chat_member(
-                    GIFT_CHAT_ID,
-                    user_id,
-                    only_if_banned=True,
-                )
-
-            if not changed:
-                raise TelegramOperationRejected(
-                    'gift-chat membership change failed'
-                )
+        if membership_stage == CHANGE_MEMBERSHIP:
+            changed_at = self.wall_clock()
+            self._change_membership(user_id, should_ban)
             self.state.checkpoint(
                 operation.key,
                 ANNOUNCE_CHANGE,
-                change_time=change_time,
+                membership_changed_at=changed_at,
             )
             return
 
-        mention = self._get_greeting_mention(user_id)
+        notice = self._membership_notice(pending)
+        self.state.prepare_messages(operation.key, (notice,))
+
+    def _change_membership(self, user_id: int, should_ban: bool) -> None:
         if should_ban:
-            assert pending.change_time is not None
-            changed_at = datetime.fromtimestamp(pending.change_time, UTC)
+            changed = self.bot.ban_chat_member(GIFT_CHAT_ID, user_id)
+        else:
+            changed = self.bot.unban_chat_member(
+                GIFT_CHAT_ID,
+                user_id,
+                only_if_banned=True,
+            )
+
+        if not changed:
+            raise TelegramOperationRejected(
+                'gift-chat membership change failed'
+            )
+
+    def _membership_notice(self, pending: PendingOperation) -> ScheduledMessage:
+        operation = pending.operation
+        mention = self._get_greeting_mention(operation.user_ids[0])
+        if operation.kind == 'gift_ban':
+            assert pending.membership_changed_at is not None
+            changed_at = datetime.fromtimestamp(pending.membership_changed_at, UTC)
             change_day = daily_boundary(changed_at).date()
             prep_days = (operation.occasion - change_day).days
-            message = birthday.ban_message(mention, prep_days, operation.age)
-        else:
-            message = birthday.unban_message(mention)
-        self.state.prepare_messages(operation.key, (message,))
+            return birthday.ban_message(mention, prep_days, operation.age)
+
+        return birthday.unban_message(mention)

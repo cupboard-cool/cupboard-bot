@@ -1,7 +1,4 @@
-import os
-import sys
 import unittest
-from contextlib import closing
 from datetime import UTC, date, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -11,10 +8,9 @@ from unittest.mock import Mock, call, patch
 from requests.exceptions import ConnectionError, Timeout
 from telebot.apihelper import ApiTelegramException
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'cupboard-bot'))
-os.environ.setdefault('BOT_TOKEN', '123:test')
-os.environ.setdefault('MAIN_CHAT_ID', '-1001')
-os.environ.setdefault('GIFT_CHAT_ID', '-1002')
+from tests.bot_test_config import configure_bot
+
+configure_bot()
 
 import celebration_schedule
 from config import GIFT_CHAT_ID, MAIN_CHAT_ID
@@ -58,19 +54,19 @@ class SchedulerTests(unittest.TestCase):
             self.advance(min(deadline, timestamp))
             return deadline > timestamp
 
-        with closing(SchedulerState(self.path)) as state:
+        with SchedulerState(self.path) as state:
             self.make_scheduler(state).run(wait, self.stopped.is_set)
 
     def make_scheduler(self, state: SchedulerState) -> CelebrationScheduler:
         return CelebrationScheduler(
             self.bot,
             state,
-            clock=lambda: self.now,
-            elapsed=lambda: self.elapsed,
+            wall_clock=lambda: self.now,
+            monotonic_clock=lambda: self.elapsed,
         )
 
     def save(self, *operations: Operation) -> None:
-        with closing(SchedulerState(self.path)) as state:
+        with SchedulerState(self.path) as state:
             state.save_plan(operations, self.start + DAY_SECONDS)
 
     def test_partial_birthday_retries_in_order(self) -> None:
@@ -159,7 +155,7 @@ class SchedulerTests(unittest.TestCase):
         self.save(
             Operation('new_year:2027:zone', 'new_year', due, (7,), OCCASION)
         )
-        with closing(SchedulerState(self.path)) as state:
+        with SchedulerState(self.path) as state:
             next_operation = Mock(wraps=state.next_operation)
             self.enterContext(
                 patch.object(state, 'next_operation', next_operation)
@@ -180,6 +176,17 @@ class SchedulerTests(unittest.TestCase):
             self.make_scheduler(state).run(wait, self.stopped.is_set)
         self.assertEqual(self.deadlines, [due - 60, due - 60, due + 603])
         self.assertEqual(self.bot.send_message.call_count, 1)
+
+    def test_calendar_retries_do_not_delay_saved_messages(self) -> None:
+        self.save(
+            Operation('birthday:7', 'birthday', self.start, (7,), OCCASION, 25)
+        )
+        with patch('scheduler.plan_celebrations', side_effect=OSError):
+            self.run_through(self.start + 5)
+        self.assertEqual(self.bot.send_message.call_count, 3)
+        self.assertEqual(self.deadlines, [
+            self.start + 3, self.start + 5, self.start + 15,
+        ])
 
     def test_network_failures_back_off_exponentially(self) -> None:
         self.save(
@@ -227,7 +234,7 @@ class SchedulerTests(unittest.TestCase):
         self.save(
             Operation(
                 'gift_ban:7', 'gift_ban', self.start, (7,), occasion, 25,
-                expires=birthday_at,
+                expires_at=birthday_at,
             ),
             Operation('gift_unban:7', 'gift_unban', unban_at, (7,), occasion),
         )
@@ -253,13 +260,39 @@ class SchedulerTests(unittest.TestCase):
         announcement = self.bot.send_message.call_args.args[1]
         self.assertIn('теперь разбанен', announcement)
 
+    def test_completed_ban_still_announces_after_expiry(self) -> None:
+        birthday_at = self.start + DAY_SECONDS
+        self.save(Operation(
+            'gift_ban:7', 'gift_ban', self.start, (7,), date(2027, 1, 2),
+            age=25, expires_at=birthday_at,
+        ))
+        self.bot.get_chat.side_effect = [Timeout(), Mock(username='friend')]
+        self.run_through(self.start)
+        self.bot.send_message.assert_not_called()
+
+        self.advance(birthday_at)
+        self.run_through(birthday_at)
+        self.bot.ban_chat_member.assert_called_once_with(GIFT_CHAT_ID, 7)
+        self.bot.send_message.assert_called_once()
+
+    def test_chat_delay_preserves_failure_count(self) -> None:
+        self.save(
+            Operation('birthday:7', 'birthday', self.start, (7,), OCCASION, 25)
+        )
+        with SchedulerState(self.path) as state:
+            state.retry('birthday:7', self.start + 5)
+            state.defer('birthday:7', self.start + 10)
+            pending = state.next_operation()
+            self.assertEqual(pending.failures, 1)
+            self.assertEqual(pending.next_attempt_at, self.start + 10)
+
     def test_resume_skips_expired_ban_and_recovers_due_unban(self) -> None:
         ban_at = self.start - DAY_SECONDS
         unban_at = self.start + DAY_SECONDS
         self.save(
             Operation(
                 'gift_ban:7', 'gift_ban', ban_at, (7,), OCCASION, 25,
-                expires=self.start,
+                expires_at=self.start,
             ),
             Operation('gift_unban:7', 'gift_unban', unban_at, (7,), OCCASION),
         )
