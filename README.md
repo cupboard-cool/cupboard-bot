@@ -11,7 +11,7 @@ pre-defined messages, a `/try` command that randomizes a result of a given actio
 
 ### With Docker
 
-1. Create `development.env` with `BOT_TOKEN`, `MAIN_CHAT_ID`, and `GIFT_CHAT_ID`. The bot needs permission to
+1. Create `.env` with `BOT_TOKEN`, `MAIN_CHAT_ID`, and `GIFT_CHAT_ID`. The bot needs permission to
    restrict members in the gift chat.
 2. Create the `data` directory in the project and put `birthdays.json` and `timezones.json` there. Keep any existing
    `followers.json` in the same directory.
@@ -22,7 +22,8 @@ The container restarts automatically unless explicitly stopped. Enable Docker or
 or at sign-in so the bot comes back after a reboot. The writable `./data` bind mount keeps the database, configuration
 files, and followers when the container is replaced. On Linux, give the container's user write access to the directory
 and its state files. The default UID and GID are both `10001`. To use your own IDs, set `BOT_UID` and `BOT_GID` in
-the shell or in Compose's project `.env` file. Find your IDs with `id -u` and `id -g`.
+the shell or in Compose's project `.env` file. Find your IDs with `id -u` and `id -g`. You can also set `DATA_DIR` to
+mount a different host directory at `/data` (default: `./data`).
 
 The Docker image uses Python 3.15. To rebuild with the latest patch of the base image, run `docker compose build --pull`
 followed by `docker compose up -d`.
@@ -54,8 +55,6 @@ For the production deployment, you can build a standalone Docker image using
 [Python setup](#with-python) using the production configuration.
 
 ## Environment variables (configuration)
-
-`APP_ENV` - an environment where the bot runs, e.g. `development`, `production`. Default: `development`.
 
 `BOT_TOKEN` - a Telegram bot token.
 

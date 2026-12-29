@@ -15,12 +15,6 @@ def getenv_typed(key: str) -> str:
 
 load_dotenv()
 
-APP_ENV = os.getenv("APP_ENV", "development")
-
-env_file = f"{APP_ENV}.env"
-if os.path.exists(env_file):
-    load_dotenv(env_file)
-
 BOT_TOKEN = getenv_typed("BOT_TOKEN")
 MAIN_CHAT_ID = getenv_typed("MAIN_CHAT_ID")
 GIFT_CHAT_ID = getenv_typed("GIFT_CHAT_ID")
