@@ -5,6 +5,9 @@
 __pycache__
 
 *.env
+.env.e2e
+.e2e/
+*.session*
 *.md
 
 !README.md

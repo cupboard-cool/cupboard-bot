@@ -1,0 +1,26 @@
+services:
+  production:
+    build:
+      context: .
+      target: run
+    command: ["python", "--version"]
+  e2e:
+    build:
+      context: .
+      dockerfile: e2e/Dockerfile
+      additional_contexts:
+        production: service:production
+    user: "${BOT_UID:-10001}:${BOT_GID:-10001}"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - type: bind
+        source: ./.env.e2e
+        target: /app/.env.e2e
+        read_only: true
+        bind:
+          create_host_path: false
+      - ./.e2e:/app/.e2e

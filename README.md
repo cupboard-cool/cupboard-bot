@@ -134,3 +134,67 @@ the tests on Linux and Windows and checks the production image before publishing
 
 Run `python -m unittest discover -s tests -v` with the project requirements installed. The tests use temporary state
 and simulated Telegram responses.
+
+### Local Telegram E2E tests
+
+These are opt-in tests outside the normal unit suite, Git hooks and CI. From the repository
+root in an activated virtual environment, rehearse the calendar scenarios without credentials:
+
+```sh
+python -m pip install -r requirements-e2e.txt
+python -m e2e.runner
+```
+
+The rehearsal runs the production scheduler with temporary JSON files and SQLite databases.
+It advances virtual UTC time across birthdays, leap years, simultaneous events, five New Year
+time zones, group mentions, late/expired deliveries and restarts. A restart closes and reopens
+the database and scheduler, including a stop between greeting and cake. It doesn't restart the OS.
+
+#### One-time live setup
+
+1. Use a dedicated BotFather bot, **two private supergroups** (main and gift), an observer user
+   and a different regular test user. Both users must join both groups and privately start the bot.
+   Make the test bot an admin in both groups with permission to restrict members in the gift group.
+   Stop any other instance of the test bot and disable its webhook. The conversation test consumes
+   its pending updates. Use only disposable test chats and accounts.
+2. Copy [`.env.e2e.example`](.env.e2e.example) to `.env.e2e`. Enter the bot token, expected
+   bot ID (numeric token prefix), both negative supergroup IDs and the regular test user's ID.
+   Enter the observer application's API ID and hash from [Telegram](https://my.telegram.org).
+   The runner reads this file directly, independently of production settings.
+3. Choose **one** login method. Both prompt locally for the observer phone, Telegram code and
+   two-step password if enabled. Setup fills in `E2E_OBSERVER_ID`. You may set it beforehand
+   to check the login. Keep both session formats private because they grant account access.
+
+   - `python -m e2e.setup` saves `.e2e/observer.session`. Leave `E2E_OBSERVER_SESSION` blank.
+   - `python -m e2e.setup --string` writes `E2E_OBSERVER_SESSION` to `.env.e2e` without printing it.
+     A populated string takes precedence over a file session.
+
+#### Run live
+
+```sh
+python -m e2e.runner --live --scenario birthday
+python -m e2e.runner --live --scenario conversation
+python -m e2e.runner --live
+```
+
+Use `--help` for scenario names. Live runs send real Telegram messages. Only scheduler time
+is simulated. The observer checks actual chat history, message IDs, order, text and mentions.
+The runner checks for early, missing and repeated sends and removes recorded messages afterward.
+The conversation test polls for the observer's private probes and dispatches them through the
+bot's handlers for `/try`, subscriptions and a text response. No production polling loop is started.
+
+The live suite skips membership changes by default. To include them, add `--allow-membership`.
+For just that test, use `python -m e2e.runner --live --scenario membership --allow-membership`.
+This **bans the test user** in the gift group, checks the notices and unban, then attempts to
+invite them back. Use an observer with invite rights and a test user who accepts their invitations.
+Telegram may remove the user's prior messages. If interrupted or blocked by privacy settings,
+check the ban list and rejoin manually before retrying.
+
+After local authentication, you can run the same suite in a disposable container built on the
+production image. The test image adds Telethon and the runner. Session files are mounted at
+runtime. On Linux, set `BOT_UID` and `BOT_GID` to match the owner of the local test files.
+
+```sh
+docker compose -p cupboard-e2e -f compose.e2e.yaml build e2e
+docker compose -p cupboard-e2e -f compose.e2e.yaml run --rm e2e --live --scenario birthday
+```
