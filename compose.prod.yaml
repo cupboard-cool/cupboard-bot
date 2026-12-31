@@ -1,0 +1,24 @@
+services:
+  bot:
+    image: ghcr.io/cupboard-cool/cupboard-bot:${BOT_VERSION:-stable}
+    restart: unless-stopped
+    stop_grace_period: 60s
+    user: "${BOT_UID:-10001}:${BOT_GID:-10001}"
+    environment:
+      BOT_TOKEN: ${BOT_TOKEN:?BOT_TOKEN is required}
+      MAIN_CHAT_ID: ${MAIN_CHAT_ID:?MAIN_CHAT_ID is required}
+      GIFT_CHAT_ID: ${GIFT_CHAT_ID:?GIFT_CHAT_ID is required}
+    volumes:
+      - ${DATA_DIR:-./data}:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

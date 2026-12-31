@@ -1,0 +1,23 @@
+[tool.ruff]
+target-version = "py313"
+
+[tool.ruff.format]
+quote-style = "preserve"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/bot_test_config.py" = ["F401"] # Import config under patched environment.
+"tests/test_*.py" = ["E402"] # Configure the bot before importing handlers.
+
+[tool.pyright]
+include = ["cupboard-bot"]
+pythonVersion = "3.13"
+pythonPlatform = "All"
+typeCheckingMode = "basic"
+extraPaths = ["cupboard-bot"]
+
+[tool.coverage.run]
+source = ["cupboard-bot"]
+branch = true

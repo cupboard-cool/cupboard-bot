@@ -50,9 +50,52 @@ Use Python 3.15 to match Docker. A local Linux install needs Python 3.13 or newe
 
 ### Production
 
-For the production deployment, you can build a standalone Docker image using
-`docker build --target run -t cupboard-bot .` and run it with a writable persistent mount at `/data`, or follow the
-[Python setup](#with-python) using the production configuration.
+Copy [compose.prod.yaml](compose.prod.yaml) to the host. Set up `.env` and the writable data directory as
+described above. For a private package, sign in with `docker login ghcr.io` using an account with package
+read access and a classic personal access token with `read:packages`.
+
+Add these lines to the production `.env` to select the production file and a published image.
+
+```dotenv
+COMPOSE_FILE=compose.prod.yaml
+BOT_VERSION=latest
+```
+
+Use `latest` for successful main builds, including before the first stable release. If you omit
+`BOT_VERSION`, Compose uses `stable`, which requires a published stable release. For a specific
+build, set `BOT_VERSION` to a version such as `1.2.3` or a commit tag such as `sha-cd2e2e3`.
+
+Run these commands on the host for the first deployment and each update.
+
+```sh
+docker compose pull
+docker compose up -d
+```
+
+Publishing an image never triggers deployment. Keep only one instance running against the same bot
+token and data directory. To switch versions, change `BOT_VERSION` and repeat the two commands.
+
+### Continuous integration and images
+
+[CI](.github/workflows/ci.yml) runs on pull requests into `main`, pushes to `main`, published GitHub
+releases, and manual dispatches. It checks syntax, Ruff lint, dependencies, and both Compose files.
+Formatting and Pyright are advisory. Tests run on Linux (Python 3.13 and 3.15) and Windows (3.15).
+The Linux 3.15 job reports coverage in the run summary.
+
+CI builds the Linux AMD64 production image, mounts the tests read-only, and checks the bot offline
+with temporary storage. Only after the required jobs pass can the publishing job copy the tested
+OCI archive, including provenance and SBOM, to `ghcr.io/cupboard-cool/cupboard-bot`.
+
+| Event | Published tags |
+|---|---|
+| Push to main | `sha-<first seven commit characters>` and `latest` for the current tip |
+| Published stable release such as `v1.2.3` | `1.2.3`, `1.2`, `1`, `stable` |
+| Published prerelease such as `v1.2.3-rc.1` | `1.2.3-rc.1` only |
+| Pull request or manual run | None |
+
+Use a distinct suffixed tag for prereleases. Publishing a stable release moves the floating release
+tags, so publish stable versions in ascending order. The workflow uses the repository's built-in
+GitHub token. If the package already exists, grant this repository write access in its Actions settings.
 
 ## Environment variables (configuration)
 
