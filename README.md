@@ -50,9 +50,24 @@ Use Python 3.15 to match Docker. A local Linux install needs Python 3.13 or newe
 
 ### Production
 
-For the production deployment, you can build a standalone Docker image using
-`docker build --target run -t cupboard-bot .` and run it with a writable persistent mount at `/data`, or follow the
-[Python setup](#with-python) using the production configuration.
+Copy [compose.prod.yaml](compose.prod.yaml) to the host. Set up `.env` and the writable data directory as
+described above. For a private package, sign in with `docker login ghcr.io` using an account with package
+read access and a classic personal access token with `read:packages`.
+
+Add `COMPOSE_FILE=compose.prod.yaml` to the production `.env` so Compose uses the published image.
+By default, `latest` tracks the most recent successful build of `main`. To pin a build, set
+`BOT_VERSION` to a release version such as `1.2.3` or a commit tag such as `sha-cd2e2e3`.
+A release such as `v1.2.3` also updates `1.2` and `1`. Prereleases use only their exact version.
+
+Run these commands on the host for the first deployment and each update.
+
+```sh
+docker compose pull
+docker compose up -d
+```
+
+Publishing an image never triggers deployment. Keep only one instance running against the same bot
+token and data directory. To switch versions, change `BOT_VERSION` and repeat the two commands.
 
 ## Environment variables (configuration)
 
@@ -80,7 +95,42 @@ in the configured directory. Default: `/data/scheduler.sqlite3`.
 The bot reads calendar files at startup and at the daily check. A missing calendar file is treated as an empty
 calendar. Invalid individual dates, user IDs and time zones are logged and skipped. Changes apply when the bot plans new jobs. Existing jobs keep their saved recipients and deadlines.
 
-## Tests
+## Development
+
+Use Git and Python 3.15 to match the production image. From the repository root, create a virtual
+environment with `python -m venv .venv`. Activate it in each shell before running checks, committing, or pushing.
+
+- Windows PowerShell — `.\.venv\Scripts\Activate.ps1`
+- Linux or macOS — `source .venv/bin/activate`
+
+Install the runtime and development dependencies, then install both Git hooks for this checkout.
+
+```sh
+python -m pip install -r requirements-dev.txt
+pre-commit install
+```
+
+Git hooks look for the development tools on your `PATH`. Repeat the installation after recreating
+`.venv`. Tests use temporary state and simulated Telegram responses, so you can run them
+without a bot token, calendar files, or Docker.
+
+- **Before commit**, the hooks trim trailing whitespace, fix final newlines, validate YAML, and
+  apply safe Ruff fixes and formatting to staged Python files. Review any edits, stage them with
+  `git add`, and retry the commit.
+- **Before push**, the hooks check lint, formatting, types, GitHub Actions workflows, and the full
+  unit test suite. Fix any failures and commit the changes before retrying.
+
+Run either stage manually from the repository root.
+
+```sh
+pre-commit run --all-files
+pre-commit run --hook-stage pre-push --all-files
+```
+
+[CI](.github/workflows/ci.yml) requires Ruff lint, formatting, and Pyright to pass. It also runs
+the tests on Linux and Windows and checks the production image before publishing.
+
+### Tests
 
 Run `python -m unittest discover -s tests -v` with the project requirements installed. The tests use temporary state
 and simulated Telegram responses.

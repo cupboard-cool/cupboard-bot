@@ -38,7 +38,7 @@ def greeting_messages(
     return (
         reminder,
         ScheduledMessage(MAIN_CHAT_ID, main_chat_message, "HTML"),
-        ScheduledMessage(MAIN_CHAT_ID, "\U0001F382"),
+        ScheduledMessage(MAIN_CHAT_ID, "\U0001f382"),
     )
 
 

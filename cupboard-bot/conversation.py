@@ -14,8 +14,7 @@ def normalize(text: str) -> str:
 def is_bot_mentioned(text: str) -> bool:
     words = text.split()
     return any(
-        name in words or get_close_matches(name, words)
-        for name in messages.BOT_NAMES
+        name in words or get_close_matches(name, words) for name in messages.BOT_NAMES
     )
 
 

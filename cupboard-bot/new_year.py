@@ -12,5 +12,5 @@ def greeting_messages(mentions: list[str]) -> tuple[ScheduledMessage, ...]:
     message = f"С НОВЫМ ГОДОМ, {', '.join(mentions)}!"
     return (
         ScheduledMessage(MAIN_CHAT_ID, message, "HTML"),
-        ScheduledMessage(MAIN_CHAT_ID, "\U0001F389"),
+        ScheduledMessage(MAIN_CHAT_ID, "\U0001f389"),
     )

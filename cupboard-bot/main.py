@@ -7,9 +7,9 @@ from _thread import interrupt_main
 from random import choice
 from types import FrameType
 
-import telebot
 from kaomoji.kaomoji import Kaomoji
 from telebot import TeleBot
+from telebot.types import Message
 
 import conversation
 import followers
@@ -30,14 +30,14 @@ except ValueError:
 kaomoji_generator = Kaomoji()
 
 
-def sender_name(message: telebot.types.Message) -> str | None:
+def sender_name(message: Message) -> str | None:
     if message.sender_chat is not None or message.from_user is None:
         return None
     return mentions.get_mention(bot, message.from_user.id)
 
 
 @bot.message_handler(commands=['try'])
-def try_command(message: telebot.types.Message) -> None:
+def try_command(message: Message) -> None:
     if message.text is None or message.from_user is None:
         return
 
@@ -51,9 +51,7 @@ def try_command(message: telebot.types.Message) -> None:
         is_successful = conversation.attempt_action(action)
 
         result = messages.TRY_SUCCESS if is_successful else messages.TRY_FAILURE
-        categories = (
-            ['joy', 'love'] if is_successful else ['indifference', 'sadness']
-        )
+        categories = ['joy', 'love'] if is_successful else ['indifference', 'sadness']
 
         kaomoji = kaomoji_generator.create(category=choice(categories))
         text = messages.TRY_REPLY.format(
@@ -64,7 +62,7 @@ def try_command(message: telebot.types.Message) -> None:
 
 
 @bot.message_handler(commands=['follow'], chat_types=['private'])
-def follow_command(message: telebot.types.Message) -> None:
+def follow_command(message: Message) -> None:
     if message.from_user is None:
         return
 
@@ -75,7 +73,7 @@ def follow_command(message: telebot.types.Message) -> None:
 
 
 @bot.message_handler(commands=['unfollow'], chat_types=['private'])
-def unfollow_command(message: telebot.types.Message) -> None:
+def unfollow_command(message: Message) -> None:
     if message.from_user is None:
         return
 
@@ -85,7 +83,7 @@ def unfollow_command(message: telebot.types.Message) -> None:
     bot.send_message(user_id, response)
 
 
-def accepts_group_text(message: telebot.types.Message) -> bool:
+def accepts_group_text(message: Message) -> bool:
     if message.text is None:
         return False
     text = conversation.normalize(message.text)
@@ -102,8 +100,8 @@ def accepts_group_text(message: telebot.types.Message) -> bool:
 )
 @bot.message_handler(content_types=['text'], chat_types=['private'])
 def handle_text_message(
-    message: telebot.types.Message,
-) -> telebot.types.Message | None:
+    message: Message,
+) -> Message | None:
     if message.text is None:
         return None
 

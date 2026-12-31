@@ -75,11 +75,13 @@ class SchedulerTests(unittest.TestCase):
             state.save_plan(operations, self.start + DAY_SECONDS)
 
     def test_birthday_deliveries_retry_independently(self) -> None:
-        self.save(
-            Operation('birthday:7', 'birthday', self.start, (7,), OCCASION, 25)
-        )
+        self.save(Operation('birthday:7', 'birthday', self.start, (7,), OCCASION, 25))
         self.bot.send_message.side_effect = [
-            ConnectionError(), Timeout(), True, True, True,
+            ConnectionError(),
+            Timeout(),
+            True,
+            True,
+            True,
         ]
         self.run_through(self.start)
         self.assertEqual(self.bot.send_message.call_count, 2)
@@ -91,15 +93,21 @@ class SchedulerTests(unittest.TestCase):
         gift, main, gift_retry, main_retry, cake = sends
         self.assertEqual(gift, gift_retry)
         self.assertEqual(main, main_retry)
-        self.assertEqual(gift.args, (
-            GIFT_CHAT_ID,
-            'У @friend сегодня день рождения, не забудьте отправить подарки!',
-        ))
-        self.assertEqual(main.args, (
-            MAIN_CHAT_ID,
-            'Поздравляю с днём рождения и 25-летием, @friend!',
-        ))
-        self.assertEqual(cake.args, (MAIN_CHAT_ID, '\U0001F382'))
+        self.assertEqual(
+            gift.args,
+            (
+                GIFT_CHAT_ID,
+                'У @friend сегодня день рождения, не забудьте отправить подарки!',
+            ),
+        )
+        self.assertEqual(
+            main.args,
+            (
+                MAIN_CHAT_ID,
+                'Поздравляю с днём рождения и 25-летием, @friend!',
+            ),
+        )
+        self.assertEqual(cake.args, (MAIN_CHAT_ID, '\U0001f382'))
         self.assertIsNone(cake.kwargs['parse_mode'])
         self.bot.get_chat.assert_called_once_with(7)
 
@@ -110,9 +118,7 @@ class SchedulerTests(unittest.TestCase):
 
     def test_new_year_starts_sending_at_midnight(self) -> None:
         due = self.start + 72.25
-        self.save(
-            Operation('new_year:2027:zone', 'new_year', due, (6, 7), OCCASION)
-        )
+        self.save(Operation('new_year:2027:zone', 'new_year', due, (6, 7), OCCASION))
         times: list[float] = []
         lookups: list[float] = []
 
@@ -120,9 +126,14 @@ class SchedulerTests(unittest.TestCase):
             lookups.append(self.now)
             self.advance(self.now + 1.5)
             if user_id == 6:
-                raise ApiTelegramException('getChat', Mock(), {
-                    'error_code': 403, 'description': 'Forbidden',
-                })
+                raise ApiTelegramException(
+                    'getChat',
+                    Mock(),
+                    {
+                        'error_code': 403,
+                        'description': 'Forbidden',
+                    },
+                )
             return Mock(username=None, first_name='A & B')
 
         def send(*args: object, **kwargs: object) -> bool:
@@ -137,9 +148,13 @@ class SchedulerTests(unittest.TestCase):
         self.assertEqual(times, [due, due + 3])
         sends = [entry.args for entry in self.bot.send_message.call_args_list]
         greeting = 'С НОВЫМ ГОДОМ, <a href="tg://user?id=7">A &amp; B</a>!'
-        self.assertEqual(sends, [
-            (MAIN_CHAT_ID, greeting), (MAIN_CHAT_ID, '\U0001F389'),
-        ])
+        self.assertEqual(
+            sends,
+            [
+                (MAIN_CHAT_ID, greeting),
+                (MAIN_CHAT_ID, '\U0001f389'),
+            ],
+        )
 
     def test_new_year_runs_first_when_a_birthday_is_also_due(self) -> None:
         due = self.start + 60
@@ -150,21 +165,15 @@ class SchedulerTests(unittest.TestCase):
         self.run_through(due)
 
         sends = self.bot.send_message.call_args_list
-        self.assertEqual(
-            sends[0].args, (MAIN_CHAT_ID, 'С НОВЫМ ГОДОМ, @friend!')
-        )
+        self.assertEqual(sends[0].args, (MAIN_CHAT_ID, 'С НОВЫМ ГОДОМ, @friend!'))
         self.assertEqual(sends[1].args[0], GIFT_CHAT_ID)
 
     def test_rechecks_clock_after_adjustment_and_resume(self) -> None:
         due = self.start + 120
-        self.save(
-            Operation('new_year:2027:zone', 'new_year', due, (7,), OCCASION)
-        )
+        self.save(Operation('new_year:2027:zone', 'new_year', due, (7,), OCCASION))
         with SchedulerState(self.path) as state:
             next_operation = Mock(wraps=state.next_operation)
-            self.enterContext(
-                patch.object(state, 'next_operation', next_operation)
-            )
+            self.enterContext(patch.object(state, 'next_operation', next_operation))
 
             def wait(deadline: float) -> bool:
                 self.deadlines.append(deadline)
@@ -183,20 +192,21 @@ class SchedulerTests(unittest.TestCase):
         self.assertEqual(self.bot.send_message.call_count, 1)
 
     def test_calendar_retries_do_not_delay_saved_messages(self) -> None:
-        self.save(
-            Operation('birthday:7', 'birthday', self.start, (7,), OCCASION, 25)
-        )
+        self.save(Operation('birthday:7', 'birthday', self.start, (7,), OCCASION, 25))
         with patch('scheduler.plan_celebrations', side_effect=OSError):
             self.run_through(self.start + 5)
         self.assertEqual(self.bot.send_message.call_count, 3)
-        self.assertEqual(self.deadlines, [
-            self.start + 3, self.start + 5, self.start + 15,
-        ])
+        self.assertEqual(
+            self.deadlines,
+            [
+                self.start + 3,
+                self.start + 5,
+                self.start + 15,
+            ],
+        )
 
     def test_network_failures_back_off_exponentially(self) -> None:
-        self.save(
-            Operation('birthday:7', 'birthday', self.start, (7,), OCCASION, 25)
-        )
+        self.save(Operation('birthday:7', 'birthday', self.start, (7,), OCCASION, 25))
         self.bot.get_chat.side_effect = ConnectionError()
         self.run_through(self.start + 36)
         expected = [self.start + seconds for seconds in (5, 15, 35, 75)]
@@ -207,20 +217,22 @@ class SchedulerTests(unittest.TestCase):
 
     def test_shared_rate_limit_survives_restart(self) -> None:
         self.save(
-            Operation(
-                'birthday:7', 'birthday', self.start, (7,), OCCASION, 25
-            ),
-            Operation(
-                'birthday:8', 'birthday', self.start + 1, (8,), OCCASION, 26
-            ),
+            Operation('birthday:7', 'birthday', self.start, (7,), OCCASION, 25),
+            Operation('birthday:8', 'birthday', self.start + 1, (8,), OCCASION, 26),
         )
-        limited = ApiTelegramException('getChat', Mock(), {
-            'error_code': 429,
-            'description': 'Too Many Requests',
-            'parameters': {'retry_after': 45},
-        })
+        limited = ApiTelegramException(
+            'getChat',
+            Mock(),
+            {
+                'error_code': 429,
+                'description': 'Too Many Requests',
+                'parameters': {'retry_after': 45},
+            },
+        )
         self.bot.get_chat.side_effect = [
-            limited, Mock(username='friend'), Mock(username='friend'),
+            limited,
+            Mock(username='friend'),
+            Mock(username='friend'),
         ]
         self.run_through(self.start + 10)
         self.run_through(self.start + 44)
@@ -238,7 +250,12 @@ class SchedulerTests(unittest.TestCase):
         unban_at = self.start + 2 * DAY_SECONDS
         self.save(
             Operation(
-                'gift_ban:7', 'gift_ban', self.start, (7,), occasion, 25,
+                'gift_ban:7',
+                'gift_ban',
+                self.start,
+                (7,),
+                occasion,
+                25,
                 expires_at=birthday_at,
             ),
             Operation('gift_unban:7', 'gift_unban', unban_at, (7,), occasion),
@@ -267,10 +284,17 @@ class SchedulerTests(unittest.TestCase):
 
     def test_completed_ban_still_announces_after_expiry(self) -> None:
         birthday_at = self.start + DAY_SECONDS
-        self.save(Operation(
-            'gift_ban:7', 'gift_ban', self.start, (7,), date(2027, 1, 2),
-            age=25, expires_at=birthday_at,
-        ))
+        self.save(
+            Operation(
+                'gift_ban:7',
+                'gift_ban',
+                self.start,
+                (7,),
+                date(2027, 1, 2),
+                age=25,
+                expires_at=birthday_at,
+            )
+        )
         self.bot.get_chat.side_effect = [Timeout(), Mock(username='friend')]
         self.run_through(self.start)
         self.bot.send_message.assert_not_called()
@@ -281,9 +305,7 @@ class SchedulerTests(unittest.TestCase):
         self.bot.send_message.assert_called_once()
 
     def test_chat_delay_preserves_failure_count(self) -> None:
-        self.save(
-            Operation('birthday:7', 'birthday', self.start, (7,), OCCASION, 25)
-        )
+        self.save(Operation('birthday:7', 'birthday', self.start, (7,), OCCASION, 25))
         with SchedulerState(self.path) as state:
             state.retry('birthday:7', self.start + 5)
             state.defer('birthday:7', self.start + 10)
@@ -296,7 +318,12 @@ class SchedulerTests(unittest.TestCase):
         unban_at = self.start + DAY_SECONDS
         self.save(
             Operation(
-                'gift_ban:7', 'gift_ban', ban_at, (7,), OCCASION, 25,
+                'gift_ban:7',
+                'gift_ban',
+                ban_at,
+                (7,),
+                OCCASION,
+                25,
                 expires_at=self.start,
             ),
             Operation('gift_unban:7', 'gift_unban', unban_at, (7,), OCCASION),
@@ -312,9 +339,7 @@ class SchedulerTests(unittest.TestCase):
 
     def test_shutdown_checkpoints_current_message(self) -> None:
         self.save(
-            Operation(
-                'new_year:2027:zone', 'new_year', self.start, (7,), OCCASION
-            )
+            Operation('new_year:2027:zone', 'new_year', self.start, (7,), OCCASION)
         )
 
         def send_and_stop(*args: object, **kwargs: object) -> bool:
@@ -330,7 +355,7 @@ class SchedulerTests(unittest.TestCase):
         self.assertEqual(self.bot.send_message.call_count, 1)
         self.run_through(self.start + 3)
         self.assertEqual(self.bot.send_message.call_count, 2)
-        self.assertEqual(self.bot.send_message.call_args.args[1], '\U0001F389')
+        self.assertEqual(self.bot.send_message.call_args.args[1], '\U0001f389')
 
     def test_missing_calendar_after_ban_still_unbans(self) -> None:
         path = Path(celebration_schedule.BIRTHDAYS_DATA_FILE)
@@ -375,18 +400,26 @@ class SchedulerTests(unittest.TestCase):
 
     def test_failed_reminder_cannot_block_main_chat(self) -> None:
         self.save(Operation('birthday:7', 'birthday', self.start, (7,), OCCASION))
+
         def send(chat_id, text, **kwargs):
             if chat_id == GIFT_CHAT_ID:
-                raise ApiTelegramException('sendMessage', Mock(), {
-                    'error_code': 403, 'description': 'Forbidden',
-                })
+                raise ApiTelegramException(
+                    'sendMessage',
+                    Mock(),
+                    {
+                        'error_code': 403,
+                        'description': 'Forbidden',
+                    },
+                )
             return True
 
         self.bot.send_message.side_effect = send
         self.run_through(self.start + 10)
         self.run_through(self.start + 20)
-        self.assertEqual([c.args[0] for c in self.bot.send_message.call_args_list],
-                         [GIFT_CHAT_ID, MAIN_CHAT_ID, MAIN_CHAT_ID])
+        self.assertEqual(
+            [c.args[0] for c in self.bot.send_message.call_args_list],
+            [GIFT_CHAT_ID, MAIN_CHAT_ID, MAIN_CHAT_ID],
+        )
         with SchedulerState(self.path) as state:
             self.assertIsNone(state.next_operation())
             state.db.execute('UPDATE operations SET failure_reason = NULL')
@@ -412,16 +445,22 @@ class SchedulerTests(unittest.TestCase):
                 self.run_through(self.now + 15)
                 self.run_through(self.now + 15)
                 sends = self.bot.send_message.call_args_list
-                self.assertEqual([c.args[1] for c in sends],
-                                 [m.text for m in messages[index:]])
+                self.assertEqual(
+                    [c.args[1] for c in sends], [m.text for m in messages[index:]]
+                )
 
     def test_unban_retries_permission_error_after_restart(self) -> None:
         self.save(Operation('gift_unban:7', 'gift_unban', self.start, (7,), OCCASION))
         self.bot.get_chat_member.return_value.status = 'kicked'
         self.bot.unban_chat_member.side_effect = [
-            ApiTelegramException('unbanChatMember', Mock(), {
-                'error_code': 403, 'description': 'Forbidden',
-            }),
+            ApiTelegramException(
+                'unbanChatMember',
+                Mock(),
+                {
+                    'error_code': 403,
+                    'description': 'Forbidden',
+                },
+            ),
             True,
         ]
         self.run_through(self.start)
@@ -432,18 +471,31 @@ class SchedulerTests(unittest.TestCase):
     def test_unknown_delivery_error_retries(self) -> None:
         self.save(Operation('birthday:7', 'birthday', self.start, (7,), OCCASION))
         self.bot.send_message.side_effect = [
-            ApiTelegramException('sendMessage', Mock(), {
-                'error_code': 403, 'description': 'Unexpected response',
-            }), True, True, True,
+            ApiTelegramException(
+                'sendMessage',
+                Mock(),
+                {
+                    'error_code': 403,
+                    'description': 'Unexpected response',
+                },
+            ),
+            True,
+            True,
+            True,
         ]
         self.run_through(self.start + 6)
         self.assertEqual(self.bot.send_message.call_count, 4)
 
     def test_missing_user_keeps_birthday_greetings_readable(self) -> None:
         self.save(Operation('birthday:7', 'birthday', self.start, (7,), OCCASION))
-        self.bot.get_chat.side_effect = ApiTelegramException('getChat', Mock(), {
-            'error_code': 400, 'description': 'Bad Request: chat not found',
-        })
+        self.bot.get_chat.side_effect = ApiTelegramException(
+            'getChat',
+            Mock(),
+            {
+                'error_code': 400,
+                'description': 'Bad Request: chat not found',
+            },
+        )
         self.run_through(self.start + 5)
         self.assertEqual(self.bot.send_message.call_count, 3)
         for sent in self.bot.send_message.call_args_list:
@@ -481,7 +533,8 @@ class SchedulerTests(unittest.TestCase):
             ''')
             with self.assertRaises(sqlite3.IntegrityError):
                 state.prepare_messages(
-                    key, (ScheduledMessage(MAIN_CHAT_ID, 'hello'),),
+                    key,
+                    (ScheduledMessage(MAIN_CHAT_ID, 'hello'),),
                     reminder=ScheduledMessage(GIFT_CHAT_ID, 'gift'),
                 )
             self.assertIsNone(state.next_operation().messages)
@@ -529,13 +582,16 @@ class SchedulerTests(unittest.TestCase):
         self.run_through(self.now + 3)
 
         sends = [entry.args for entry in self.bot.send_message.call_args_list]
-        self.assertEqual(sends, [
-            (
-                MAIN_CHAT_ID,
-                'Немного с опозданием, но с днём рождения и 25-летием, @friend!',
-            ),
-            (MAIN_CHAT_ID, '\U0001F382'),
-        ])
+        self.assertEqual(
+            sends,
+            [
+                (
+                    MAIN_CHAT_ID,
+                    'Немного с опозданием, но с днём рождения и 25-летием, @friend!',
+                ),
+                (MAIN_CHAT_ID, '\U0001f382'),
+            ],
+        )
         with SchedulerState(self.path) as state:
             self.assertIsNone(state.next_operation())
 
@@ -581,22 +637,30 @@ class SchedulerTests(unittest.TestCase):
         self.run_through(self.now + 3)
 
         sends = [entry.args for entry in self.bot.send_message.call_args_list]
-        self.assertEqual(sends, [
-            (
-                GIFT_CHAT_ID,
-                'У @friend сегодня день рождения, не забудьте отправить подарки!',
-            ),
-            (
-                MAIN_CHAT_ID,
-                'Поздравляю с днём рождения и 25-летием, @friend!',
-            ),
-            (MAIN_CHAT_ID, '\U0001F382'),
-        ])
+        self.assertEqual(
+            sends,
+            [
+                (
+                    GIFT_CHAT_ID,
+                    'У @friend сегодня день рождения, не забудьте отправить подарки!',
+                ),
+                (
+                    MAIN_CHAT_ID,
+                    'Поздравляю с днём рождения и 25-летием, @friend!',
+                ),
+                (MAIN_CHAT_ID, '\U0001f382'),
+            ],
+        )
 
     def test_late_birthday_without_mention_is_readable(self) -> None:
-        self.bot.get_chat.side_effect = ApiTelegramException('getChat', Mock(), {
-            'error_code': 400, 'description': 'Bad Request: chat not found',
-        })
+        self.bot.get_chat.side_effect = ApiTelegramException(
+            'getChat',
+            Mock(),
+            {
+                'error_code': 400,
+                'description': 'Bad Request: chat not found',
+            },
+        )
         self.save(
             Operation(
                 'birthday:7',
@@ -612,12 +676,17 @@ class SchedulerTests(unittest.TestCase):
         self.run_through(self.now + 3)
 
         sends = [entry.args for entry in self.bot.send_message.call_args_list]
-        self.assertEqual(sends, [
-            (MAIN_CHAT_ID, 'Немного с опозданием, но с днём рождения! 🎉'),
-            (MAIN_CHAT_ID, '\U0001F382'),
-        ])
+        self.assertEqual(
+            sends,
+            [
+                (MAIN_CHAT_ID, 'Немного с опозданием, но с днём рождения! 🎉'),
+                (MAIN_CHAT_ID, '\U0001f382'),
+            ],
+        )
 
-    def test_expired_greetings_are_skipped_with_explicit_and_legacy_expiry(self) -> None:
+    def test_expired_greetings_are_skipped_with_explicit_and_legacy_expiry(
+        self,
+    ) -> None:
         self.save(
             Operation(
                 'birthday:explicit',
@@ -683,13 +752,16 @@ class SchedulerTests(unittest.TestCase):
         self.run_through(self.now + 3)
 
         sends = [entry.args for entry in self.bot.send_message.call_args_list]
-        self.assertEqual(sends, [
-            (
-                MAIN_CHAT_ID,
-                'Немного с опозданием, но с днём рождения и 25-летием, @friend!',
-            ),
-            (MAIN_CHAT_ID, '\U0001F382'),
-        ])
+        self.assertEqual(
+            sends,
+            [
+                (
+                    MAIN_CHAT_ID,
+                    'Немного с опозданием, но с днём рождения и 25-летием, @friend!',
+                ),
+                (MAIN_CHAT_ID, '\U0001f382'),
+            ],
+        )
         with SchedulerState(self.path) as state:
             self.assertIsNone(state.next_operation())
 
@@ -710,7 +782,7 @@ class SchedulerTests(unittest.TestCase):
                 'birthday:7',
                 (
                     ScheduledMessage(MAIN_CHAT_ID, 'greeting'),
-                    ScheduledMessage(MAIN_CHAT_ID, '\U0001F382'),
+                    ScheduledMessage(MAIN_CHAT_ID, '\U0001f382'),
                 ),
             )
             state.checkpoint('birthday:7', 1)
@@ -718,7 +790,7 @@ class SchedulerTests(unittest.TestCase):
         self.run_through(self.now)
 
         sends = [entry.args for entry in self.bot.send_message.call_args_list]
-        self.assertEqual(sends, [(MAIN_CHAT_ID, '\U0001F382')])
+        self.assertEqual(sends, [(MAIN_CHAT_ID, '\U0001f382')])
 
     def test_gift_reminder_inherits_birthday_expiry(self) -> None:
         expires = self.start + DAY_SECONDS
@@ -744,7 +816,9 @@ class SchedulerTests(unittest.TestCase):
             self.assertEqual(reminder.operation.kind, 'gift_reminder')
             self.assertEqual(reminder.operation.expires_at, expires)
 
-    def test_chat_limit_persists_across_restart_without_blocking_other_chat(self) -> None:
+    def test_chat_limit_persists_across_restart_without_blocking_other_chat(
+        self,
+    ) -> None:
         self.save(
             Operation('a', 'new_year', self.start, (7,), OCCASION),
             Operation('b', 'new_year', self.start + 0.1, (7,), OCCASION),
@@ -757,10 +831,13 @@ class SchedulerTests(unittest.TestCase):
 
         self.run_through(self.start + 1)
         sends = [entry.args for entry in self.bot.send_message.call_args_list]
-        self.assertEqual(sends, [
-            (MAIN_CHAT_ID, 'a'),
-            (GIFT_CHAT_ID, 'c'),
-        ])
+        self.assertEqual(
+            sends,
+            [
+                (MAIN_CHAT_ID, 'a'),
+                (GIFT_CHAT_ID, 'c'),
+            ],
+        )
         self.run_through(self.start + 3)
         self.assertEqual(
             self.bot.send_message.call_args_list[-1].args,
@@ -769,10 +846,14 @@ class SchedulerTests(unittest.TestCase):
 
     def test_rate_limit_without_retry_after_and_backward_clock_jump(self) -> None:
         self.save(Operation('birthday:7', 'birthday', self.start, (7,), OCCASION))
-        limited = ApiTelegramException('getChat', Mock(), {
-            'error_code': 429,
-            'description': 'Too Many Requests',
-        })
+        limited = ApiTelegramException(
+            'getChat',
+            Mock(),
+            {
+                'error_code': 429,
+                'description': 'Too Many Requests',
+            },
+        )
         self.bot.get_chat.side_effect = [limited, Mock(username='friend')]
         self.run_through(self.start)
         # Backward wall-clock jump must not shorten the active 5s backoff.
@@ -828,9 +909,7 @@ class SchedulerTests(unittest.TestCase):
         self.bot.send_message.assert_not_called()
 
         self.bot.reset_mock()
-        self.save(
-            Operation('gift_unban:8', 'gift_unban', self.start, (8,), OCCASION)
-        )
+        self.save(Operation('gift_unban:8', 'gift_unban', self.start, (8,), OCCASION))
         self.bot.get_chat_member.return_value.status = 'member'
         self.run_through(self.start)
         self.bot.unban_chat_member.assert_not_called()
@@ -870,11 +949,11 @@ class SchedulerTests(unittest.TestCase):
         with self.assertLogs('scheduler_state', level='ERROR'):
             self.run_through(self.start)
 
-    def test_shutdown_during_new_year_mention_lookup_leaves_job_unprepared(self) -> None:
+    def test_shutdown_during_new_year_mention_lookup_leaves_job_unprepared(
+        self,
+    ) -> None:
         self.save(
-            Operation(
-                'new_year:2027:zone', 'new_year', self.start, (6, 7), OCCASION
-            )
+            Operation('new_year:2027:zone', 'new_year', self.start, (6, 7), OCCASION)
         )
 
         def lookup_and_stop(user_id: int) -> Mock:
@@ -891,9 +970,7 @@ class SchedulerTests(unittest.TestCase):
 
     def test_new_year_with_all_missing_users_completes_without_sending(self) -> None:
         self.save(
-            Operation(
-                'new_year:2027:zone', 'new_year', self.start, (6, 7), OCCASION
-            )
+            Operation('new_year:2027:zone', 'new_year', self.start, (6, 7), OCCASION)
         )
         self.bot.get_chat.side_effect = ApiTelegramException(
             'getChat', Mock(), {'error_code': 403, 'description': 'Forbidden'}

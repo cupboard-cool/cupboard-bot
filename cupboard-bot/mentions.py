@@ -1,10 +1,11 @@
 from html import escape
 
-import telebot
+from telebot import TeleBot
+from telebot.apihelper import ApiTelegramException
 
 
 def get_mention(
-    bot: telebot.TeleBot,
+    bot: TeleBot,
     user_id: int,
     *,
     retry_errors: bool = False,
@@ -23,12 +24,9 @@ def get_mention(
             return name or None
         name = escape(name)
         return f'<a href="tg://user?id={user_id}">{name}</a>'
-    except telebot.apihelper.ApiTelegramException as error:
-        missing_user = (
-            error.error_code == 400
-            and error.description.lower().endswith(
-                ('chat not found', 'user not found')
-            )
+    except ApiTelegramException as error:
+        missing_user = error.error_code == 400 and error.description.lower().endswith(
+            ('chat not found', 'user not found')
         )
         if retry_errors and not (missing_user or error.error_code == 403):
             raise

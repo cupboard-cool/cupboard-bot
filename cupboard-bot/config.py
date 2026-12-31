@@ -22,8 +22,6 @@ GIFT_CHAT_ID = getenv_typed("GIFT_CHAT_ID")
 FOLLOWERS_DATA_FILE = os.getenv("FOLLOWERS_DATA_FILE", "/data/followers.json")
 BIRTHDAYS_DATA_FILE = os.getenv("BIRTHDAYS_DATA_FILE", "/data/birthdays.json")
 TIMEZONES_DATA_FILE = os.getenv("TIMEZONES_DATA_FILE", "/data/timezones.json")
-SCHEDULER_DATA_FILE = os.getenv(
-    "SCHEDULER_DATA_FILE", "/data/scheduler.sqlite3"
-)
+SCHEDULER_DATA_FILE = os.getenv("SCHEDULER_DATA_FILE", "/data/scheduler.sqlite3")
 
 GIFT_PREP_DAYS = int(os.getenv("GIFT_PREP_DAYS", "3"))

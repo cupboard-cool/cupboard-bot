@@ -1,0 +1,7 @@
+-r requirements.txt
+actionlint-py==1.7.12.25
+coverage==7.18.1
+pre-commit==4.7.0
+pre-commit-hooks==6.0.0
+pyright==1.1.414
+ruff==0.17.8

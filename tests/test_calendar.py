@@ -34,12 +34,15 @@ class CalendarTests(unittest.TestCase):
         jobs = list(calendar.new_year_operations(zones, start, end))
 
         deadlines = [datetime.fromtimestamp(job.due_at, UTC) for job in jobs]
-        self.assertEqual(deadlines, [
-            datetime(2026, 12, 31, 10, tzinfo=UTC),
-            datetime(2026, 12, 31, 18, 15, tzinfo=UTC),
-            datetime(2027, 1, 1, 0, tzinfo=UTC),
-            datetime(2027, 1, 1, 11, tzinfo=UTC),
-        ])
+        self.assertEqual(
+            deadlines,
+            [
+                datetime(2026, 12, 31, 10, tzinfo=UTC),
+                datetime(2026, 12, 31, 18, 15, tzinfo=UTC),
+                datetime(2027, 1, 1, 0, tzinfo=UTC),
+                datetime(2027, 1, 1, 11, tzinfo=UTC),
+            ],
+        )
         self.assertTrue(all(job.occasion == date(2027, 1, 1) for job in jobs))
 
     def test_midnight_gap_and_repeated_midnight(self) -> None:
@@ -69,18 +72,17 @@ class CalendarTests(unittest.TestCase):
     def test_birthday_and_gift_window_cross_year_boundary(self) -> None:
         start = datetime(2026, 12, 29, 6, tzinfo=UTC)
         end = datetime(2027, 1, 3, 6, tzinfo=UTC)
-        jobs = list(
-            calendar.birthday_operations({'2000-01-01': 7}, start, end, 3)
-        )
+        jobs = list(calendar.birthday_operations({'2000-01-01': 7}, start, end, 3))
 
-        deadlines = {
-            job.kind: datetime.fromtimestamp(job.due_at, UTC) for job in jobs
-        }
-        self.assertEqual(deadlines, {
-            'gift_ban': datetime(2026, 12, 29, 6, tzinfo=UTC),
-            'birthday': datetime(2027, 1, 1, 6, tzinfo=UTC),
-            'gift_unban': datetime(2027, 1, 2, 6, tzinfo=UTC),
-        })
+        deadlines = {job.kind: datetime.fromtimestamp(job.due_at, UTC) for job in jobs}
+        self.assertEqual(
+            deadlines,
+            {
+                'gift_ban': datetime(2026, 12, 29, 6, tzinfo=UTC),
+                'birthday': datetime(2027, 1, 1, 6, tzinfo=UTC),
+                'gift_unban': datetime(2027, 1, 2, 6, tzinfo=UTC),
+            },
+        )
         by_kind = {job.kind: job for job in jobs}
         self.assertEqual(
             by_kind['birthday'].expires_at,
@@ -95,9 +97,7 @@ class CalendarTests(unittest.TestCase):
         start = datetime(2026, 12, 31, 6, tzinfo=UTC)
         end = datetime(2027, 1, 1, 6, tzinfo=UTC)
 
-        jobs = list(
-            calendar.birthday_operations({'2000-01-01': 7}, start, end, 3)
-        )
+        jobs = list(calendar.birthday_operations({'2000-01-01': 7}, start, end, 3))
 
         self.assertEqual([job.kind for job in jobs], ['gift_ban', 'gift_unban'])
         self.assertEqual(jobs[1].due_at, end.timestamp() + 86400)
@@ -110,9 +110,7 @@ class CalendarTests(unittest.TestCase):
         birthdays = directory / 'birthdays.json'
         birthdays.write_text(json.dumps({'2000-01-01': 7}), encoding='utf-8')
         zones = directory / 'timezones.json'
-        zones.write_text(
-            json.dumps({'Pacific/Kiritimati': [7]}), encoding='utf-8'
-        )
+        zones.write_text(json.dumps({'Pacific/Kiritimati': [7]}), encoding='utf-8')
         self.enterContext(
             patch.multiple(
                 calendar,
@@ -142,9 +140,7 @@ class CalendarTests(unittest.TestCase):
     def test_daily_boundary_leaves_time_for_midnight_preparation(self) -> None:
         directory = Path(self.enterContext(TemporaryDirectory()))
         zones = directory / 'timezones.json'
-        zones.write_text(
-            json.dumps({'America/Chicago': [7]}), encoding='utf-8'
-        )
+        zones.write_text(json.dumps({'America/Chicago': [7]}), encoding='utf-8')
         now = datetime(2026, 12, 31, 6, tzinfo=UTC)
         due = datetime(2027, 1, 1, 6, tzinfo=UTC).timestamp()
         with (
@@ -169,9 +165,13 @@ class CalendarTests(unittest.TestCase):
         with self.assertLogs(calendar.logger, level='WARNING'):
             jobs = list(calendar.birthday_operations(birthdays, start, end, 0))
             greetings = list(calendar.new_year_operations(zones, start, end))
-        self.assertEqual([(job.kind, job.user_ids) for job in jobs], [
-            ('birthday', (7,)), ('gift_unban', (7,)),
-        ])
+        self.assertEqual(
+            [(job.kind, job.user_ids) for job in jobs],
+            [
+                ('birthday', (7,)),
+                ('gift_unban', (7,)),
+            ],
+        )
         self.assertEqual([job.user_ids for job in greetings], [(8,)])
 
     def test_plan_write_rolls_back_both_membership_jobs(self) -> None:
@@ -198,7 +198,10 @@ class CalendarTests(unittest.TestCase):
             )
         )
         self.assertEqual(
-            {job.kind: datetime.fromtimestamp(job.due_at, UTC) for job in non_leap_jobs},
+            {
+                job.kind: datetime.fromtimestamp(job.due_at, UTC)
+                for job in non_leap_jobs
+            },
             {
                 'gift_ban': datetime(2027, 2, 25, 6, tzinfo=UTC),
                 'birthday': datetime(2027, 2, 28, 6, tzinfo=UTC),

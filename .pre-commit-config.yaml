@@ -1,0 +1,68 @@
+default_install_hook_types: [pre-commit, pre-push]
+default_stages: [pre-commit]
+
+repos:
+  - repo: local
+    hooks:
+      - id: trailing-whitespace
+        name: Trim trailing whitespace
+        language: unsupported
+        entry: trailing-whitespace-fixer
+        types: [text]
+      - id: end-of-file
+        name: Ensure a final newline
+        language: unsupported
+        entry: end-of-file-fixer
+        types: [text]
+      - id: check-yaml
+        name: Validate YAML
+        language: unsupported
+        entry: check-yaml
+        types: [yaml]
+      - id: ruff-fix
+        name: Apply safe Ruff fixes
+        language: unsupported
+        entry: ruff check --config pyproject.toml --fix --no-unsafe-fixes
+        types: [python]
+      - id: ruff-format
+        name: Format Python
+        language: unsupported
+        entry: ruff format --config pyproject.toml
+        types: [python]
+
+      - id: lint
+        name: Check Python lint
+        language: unsupported
+        entry: ruff check --config pyproject.toml cupboard-bot tests
+        stages: [pre-push]
+        pass_filenames: false
+        always_run: true
+      - id: format
+        name: Check Python formatting
+        language: unsupported
+        entry: ruff format --config pyproject.toml --check cupboard-bot tests
+        stages: [pre-push]
+        pass_filenames: false
+        always_run: true
+      - id: pyright
+        name: Check Python types
+        language: unsupported
+        entry: pyright
+        stages: [pre-push]
+        pass_filenames: false
+        always_run: true
+      - id: actionlint
+        name: Validate GitHub Actions
+        language: unsupported
+        entry: actionlint
+        files: ^\.github/workflows/.*\.ya?ml$
+        stages: [pre-push]
+        pass_filenames: false
+        always_run: true
+      - id: unittest
+        name: Run unit tests
+        language: unsupported
+        entry: python -m unittest discover -s tests -v
+        stages: [pre-push]
+        pass_filenames: false
+        always_run: true
