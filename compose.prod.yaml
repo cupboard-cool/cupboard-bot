@@ -1,6 +1,6 @@
 services:
   bot:
-    image: ghcr.io/cupboard-cool/cupboard-bot:${BOT_VERSION:-stable}
+    image: ghcr.io/cupboard-cool/cupboard-bot:${BOT_VERSION:-latest}
     restart: unless-stopped
     stop_grace_period: 60s
     user: "${BOT_UID:-10001}:${BOT_GID:-10001}"

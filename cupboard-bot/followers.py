@@ -82,8 +82,7 @@ def unfollow_notifications(user_id: str) -> str:
         data = _read_followers(path)
         followers = data['followers']
         remaining = [
-            follower for follower in followers
-            if _follower_user_id(follower) != user_id
+            follower for follower in followers if _follower_user_id(follower) != user_id
         ]
         if len(remaining) == len(followers):
             return messages.ERROR_UNFOLLOW_RESPONSE

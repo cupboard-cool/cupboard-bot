@@ -45,31 +45,34 @@ class FollowerTests(unittest.TestCase):
             followers.follow_notifications('30'),
             messages.SUCCESSFUL_FOLLOW_RESPONSE,
         )
-        self.assertEqual(json.loads(self.path.read_text(encoding='utf-8')), {
-            'followers': [original['followers'][0], {'user_id': '30'}],
-            'version': 1,
-        })
+        self.assertEqual(
+            json.loads(self.path.read_text(encoding='utf-8')),
+            {
+                'followers': [original['followers'][0], {'user_id': '30'}],
+                'version': 1,
+            },
+        )
 
     def test_subscription_and_delivery_use_different_ids(self) -> None:
         data = {'followers': [{'user_id': '10', 'chat_id': 20}]}
         self.path.write_text(json.dumps(data), encoding='utf-8')
         self.assertEqual(
-            followers.follow_notifications('10'), messages.ERROR_FOLLOW_RESPONSE,
+            followers.follow_notifications('10'),
+            messages.ERROR_FOLLOW_RESPONSE,
         )
         bot = Mock()
         followers.notify_followers(bot, 'hello')
         bot.send_message.assert_called_once_with(20, 'hello')
         self.assertEqual(
-            followers.unfollow_notifications('10'), messages.SUCCESSFUL_UNFOLLOW_RESPONSE,
+            followers.unfollow_notifications('10'),
+            messages.SUCCESSFUL_UNFOLLOW_RESPONSE,
         )
 
     def test_concurrent_updates_keep_every_distinct_follower(self) -> None:
         user_ids = [str(number) for number in range(24)]
         repeated_ids = user_ids + user_ids
         with ThreadPoolExecutor(max_workers=8) as pool:
-            subscriptions = pool.map(
-                followers.follow_notifications, repeated_ids
-            )
+            subscriptions = pool.map(followers.follow_notifications, repeated_ids)
             results = list(subscriptions)
 
         successful = results.count(messages.SUCCESSFUL_FOLLOW_RESPONSE)

@@ -58,10 +58,13 @@ class SchedulerStateTests(unittest.TestCase):
 
     def test_unknown_payload_is_paused_without_decoding(self) -> None:
         with SchedulerState(self.path) as state:
-            state.save_plan([
-                Operation('a', 'future_kind', 100, (7,), date.today()),
-                Operation('b', 'birthday', 101, (8,), date.today()),
-            ], 200)
+            state.save_plan(
+                [
+                    Operation('a', 'future_kind', 100, (7,), date.today()),
+                    Operation('b', 'birthday', 101, (8,), date.today()),
+                ],
+                200,
+            )
             state.db.execute(
                 "UPDATE operations SET messages = ? WHERE key = 'a'",
                 ('[["123", "hello", "HTML", "extra"]]',),
@@ -73,12 +76,17 @@ class SchedulerStateTests(unittest.TestCase):
 
     def test_old_reminder_keeps_backoff_without_delaying_greeting(self) -> None:
         with SchedulerState(self.path) as state:
-            state.save_plan([Operation('birthday:7', 'birthday', 100, (7,), date.today())], 200)
-            state.prepare_messages('birthday:7', (
-                ScheduledMessage('1', 'gift'),
-                ScheduledMessage('2', 'main'),
-                ScheduledMessage('2', 'cake'),
-            ))
+            state.save_plan(
+                [Operation('birthday:7', 'birthday', 100, (7,), date.today())], 200
+            )
+            state.prepare_messages(
+                'birthday:7',
+                (
+                    ScheduledMessage('1', 'gift'),
+                    ScheduledMessage('2', 'main'),
+                    ScheduledMessage('2', 'cake'),
+                ),
+            )
             state.retry('birthday:7', 105)
             state.retry('birthday:7', 115)
         with SchedulerState(self.path) as state:
@@ -95,12 +103,17 @@ class SchedulerStateTests(unittest.TestCase):
 
     def test_bad_prepared_birthday_does_not_block_startup(self) -> None:
         with SchedulerState(self.path) as state:
-            state.save_plan([
-                Operation('bad', 'birthday', 100, (7,), date.today()),
-                Operation('valid', 'birthday', 101, (8,), date.today()),
-            ], 200)
+            state.save_plan(
+                [
+                    Operation('bad', 'birthday', 100, (7,), date.today()),
+                    Operation('valid', 'birthday', 101, (8,), date.today()),
+                ],
+                200,
+            )
             with state.db:
-                state.db.execute("UPDATE operations SET messages = '[' WHERE key = 'bad'")
+                state.db.execute(
+                    "UPDATE operations SET messages = '[' WHERE key = 'bad'"
+                )
         with SchedulerState(self.path) as state:
             with self.assertLogs('scheduler_state', level='ERROR'):
                 self.assertEqual(state.next_operation().operation.key, 'valid')
@@ -108,13 +121,16 @@ class SchedulerStateTests(unittest.TestCase):
     def test_invalid_rows_are_paused_without_blocking_valid_job(self) -> None:
         today = date.today()
         with SchedulerState(self.path) as state:
-            state.save_plan([
-                Operation('bad_step', 'birthday', 100, (1,), today),
-                Operation('bad_users', 'birthday', 101, (2,), today),
-                Operation('bad_json', 'birthday', 102, (3,), today),
-                Operation('bad_date', 'birthday', 103, (4,), today),
-                Operation('valid', 'birthday', 104, (5,), today),
-            ], 200)
+            state.save_plan(
+                [
+                    Operation('bad_step', 'birthday', 100, (1,), today),
+                    Operation('bad_users', 'birthday', 101, (2,), today),
+                    Operation('bad_json', 'birthday', 102, (3,), today),
+                    Operation('bad_date', 'birthday', 103, (4,), today),
+                    Operation('valid', 'birthday', 104, (5,), today),
+                ],
+                200,
+            )
             with state.db:
                 state.db.execute(
                     "UPDATE operations SET messages = '[[\"1\", \"hi\"]]', step = 2 "
@@ -136,11 +152,14 @@ class SchedulerStateTests(unittest.TestCase):
     def test_bans_without_unban_matches_by_occasion_and_user_ids(self) -> None:
         occasion = date(2027, 1, 2)
         with SchedulerState(self.path) as state:
-            state.save_plan([
-                Operation('ban:legacy', 'gift_ban', 100, (7,), occasion),
-                Operation('unban:custom', 'gift_unban', 200, (7,), occasion),
-                Operation('ban:missing', 'gift_ban', 100, (8,), occasion),
-            ], 300)
+            state.save_plan(
+                [
+                    Operation('ban:legacy', 'gift_ban', 100, (7,), occasion),
+                    Operation('unban:custom', 'gift_unban', 200, (7,), occasion),
+                    Operation('ban:missing', 'gift_ban', 100, (8,), occasion),
+                ],
+                300,
+            )
             missing = state.bans_without_unban()
             self.assertEqual([op.key for op in missing], ['ban:missing'])
 
@@ -152,11 +171,14 @@ class SchedulerStateTests(unittest.TestCase):
             ScheduledMessage('2', 'cake'),
         )
         with SchedulerState(self.path) as state:
-            state.save_plan([
-                Operation('in_progress', 'birthday', 100, (1,), today),
-                Operation('rejected', 'birthday', 101, (2,), today),
-                Operation('two_msgs', 'birthday', 102, (3,), today),
-            ], 200)
+            state.save_plan(
+                [
+                    Operation('in_progress', 'birthday', 100, (1,), today),
+                    Operation('rejected', 'birthday', 101, (2,), today),
+                    Operation('two_msgs', 'birthday', 102, (3,), today),
+                ],
+                200,
+            )
             state.prepare_messages('in_progress', messages)
             state.checkpoint('in_progress', 1)
             state.prepare_messages('rejected', messages)

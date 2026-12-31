@@ -4,6 +4,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import Mock, call, patch
 
 from telebot.apihelper import ApiTelegramException
+from telebot.types import Message
 
 from tests.bot_test_config import configure_bot
 
@@ -19,10 +20,16 @@ import messages
 class RoutingTests(unittest.TestCase):
     def test_handler_order_and_filters(self) -> None:
         handlers = main.bot.message_handlers
-        self.assertEqual([h['function'] for h in handlers], [
-            main.try_command, main.follow_command, main.unfollow_command,
-            main.handle_text_message, main.handle_text_message,
-        ])
+        self.assertEqual(
+            [h['function'] for h in handlers],
+            [
+                main.try_command,
+                main.follow_command,
+                main.unfollow_command,
+                main.handle_text_message,
+                main.handle_text_message,
+            ],
+        )
         attempt, follow, unfollow, private, group = [h['filters'] for h in handlers]
         self.assertEqual(attempt['commands'], ['try'])
         self.assertNotIn('chat_types', attempt)
@@ -47,17 +54,28 @@ class RoutingTests(unittest.TestCase):
         reply = self.enterContext(patch.object(bot, 'reply_to'))
 
         def dispatch(text, chat_type):
-            message = main.telebot.types.Message.de_json({
-                'message_id': 1, 'date': 1, 'text': text,
-                'chat': {'id': -100, 'type': chat_type},
-                'from': {'id': 42, 'first_name': 'Alex', 'is_bot': False},
-            })
+            message = Message.de_json(
+                {
+                    'message_id': 1,
+                    'date': 1,
+                    'text': text,
+                    'chat': {'id': -100, 'type': chat_type},
+                    'from': {'id': 42, 'first_name': 'Alex', 'is_bot': False},
+                }
+            )
             bot.process_new_messages([message])
             self.assertEqual(message.text, text)
 
         for chat in ('group', 'supergroup', 'private'):
-            for text in ('🤧', 'АПЧХИ!', 'апчх', 'я чихнул',
-                         'шкафовчянин апчхи', 'привет', 'шкафовчянин привет'):
+            for text in (
+                '🤧',
+                'АПЧХИ!',
+                'апчх',
+                'я чихнул',
+                'шкафовчянин апчхи',
+                'привет',
+                'шкафовчянин привет',
+            ):
                 with self.subTest(chat=chat, text=text):
                     send.reset_mock()
                     dispatch(text, chat)
@@ -106,16 +124,26 @@ class MentionTests(unittest.TestCase):
     def test_unavailable_users_are_skipped_even_with_retries(self) -> None:
         bot = Mock()
         for code, reason in [(400, 'Bad Request: chat not found'), (403, 'Forbidden')]:
-            bot.get_chat.side_effect = ApiTelegramException('getChat', Mock(), {
-                'error_code': code, 'description': reason,
-            })
+            bot.get_chat.side_effect = ApiTelegramException(
+                'getChat',
+                Mock(),
+                {
+                    'error_code': code,
+                    'description': reason,
+                },
+            )
             self.assertIsNone(mentions.get_mention(bot, 42, retry_errors=True))
 
     def test_retryable_errors_propagate_only_when_requested(self) -> None:
         bot = Mock()
-        bot.get_chat.side_effect = ApiTelegramException('getChat', Mock(), {
-            'error_code': 429, 'description': 'Too Many Requests',
-        })
+        bot.get_chat.side_effect = ApiTelegramException(
+            'getChat',
+            Mock(),
+            {
+                'error_code': 429,
+                'description': 'Too Many Requests',
+            },
+        )
         self.assertIsNone(mentions.get_mention(bot, 42))
         with self.assertRaises(ApiTelegramException):
             mentions.get_mention(bot, 42, retry_errors=True)
@@ -178,24 +206,33 @@ class ConversationTests(unittest.TestCase):
     def test_try_random_outcomes_including_empty_argument(self) -> None:
         with (
             patch.object(conversation, 'getrandbits', side_effect=[1, 0]) as bits,
-            patch.object(
-                main.kaomoji_generator, 'create', return_value=':3'
-            ) as create,
+            patch.object(main.kaomoji_generator, 'create', return_value=':3') as create,
         ):
             for text in ('/try eat cake', '/try '):
                 self.message.text = text
                 main.try_command(self.message)
         self.assertEqual(bits.call_args_list, [call(1), call(1)])
-        self.assertEqual(self.choice.call_args_list, [
-            call(['joy', 'love']), call(['indifference', 'sadness']),
-        ])
-        self.assertEqual(create.call_args_list, [
-            call(category='joy'), call(category='indifference'),
-        ])
-        self.assertEqual(self.bot.reply_to.call_args_list, [
-            call(self.message, 'У @friend получилось eat cake :3'),
-            call(self.message, 'У @friend не получилось  :3'),
-        ])
+        self.assertEqual(
+            self.choice.call_args_list,
+            [
+                call(['joy', 'love']),
+                call(['indifference', 'sadness']),
+            ],
+        )
+        self.assertEqual(
+            create.call_args_list,
+            [
+                call(category='joy'),
+                call(category='indifference'),
+            ],
+        )
+        self.assertEqual(
+            self.bot.reply_to.call_args_list,
+            [
+                call(self.message, 'У @friend получилось eat cake :3'),
+                call(self.message, 'У @friend не получилось  :3'),
+            ],
+        )
 
     def test_try_matches_exception_without_changing_original_text(self) -> None:
         action = 'Обижаться на Антошку!'
@@ -224,12 +261,15 @@ class ConversationTests(unittest.TestCase):
                 main.follow_command(self.message)
                 main.unfollow_command(self.message)
                 main.unfollow_command(self.message)
-        self.assertEqual(self.bot.send_message.call_args_list, [
-            call('42', messages.SUCCESSFUL_FOLLOW_RESPONSE),
-            call('42', messages.ERROR_FOLLOW_RESPONSE),
-            call('42', messages.SUCCESSFUL_UNFOLLOW_RESPONSE),
-            call('42', messages.ERROR_UNFOLLOW_RESPONSE),
-        ])
+        self.assertEqual(
+            self.bot.send_message.call_args_list,
+            [
+                call('42', messages.SUCCESSFUL_FOLLOW_RESPONSE),
+                call('42', messages.ERROR_FOLLOW_RESPONSE),
+                call('42', messages.SUCCESSFUL_UNFOLLOW_RESPONSE),
+                call('42', messages.ERROR_UNFOLLOW_RESPONSE),
+            ],
+        )
 
     def test_group_hug_uses_sender_or_neutral_fallback(self) -> None:
         self.message.text = 'шкафовчянин обнял'

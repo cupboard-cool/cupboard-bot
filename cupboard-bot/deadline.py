@@ -58,9 +58,7 @@ class LinuxDeadline(DeadlineWait):
 
     def __init__(self) -> None:
         super().__init__()
-        self.timer = os.timerfd_create(
-            time.CLOCK_REALTIME, flags=os.TFD_NONBLOCK
-        )
+        self.timer = os.timerfd_create(time.CLOCK_REALTIME, flags=os.TFD_NONBLOCK)
 
         try:
             self.read_stop, self.write_stop = os.pipe()
@@ -172,9 +170,7 @@ class WindowsDeadline(DeadlineWait):
 
         ticks = int(deadline * self.FILETIME_TICKS_PER_SECOND)
         due = ctypes.c_longlong(self.FILETIME_UNIX_EPOCH + ticks)
-        if not self.set_timer(
-            self.timer, ctypes.byref(due), 0, None, None, False
-        ):
+        if not self.set_timer(self.timer, ctypes.byref(due), 0, None, None, False):
             raise ctypes.WinError(ctypes.get_last_error())
 
         # The stop event is first so it wins if both handles are signaled.

@@ -34,12 +34,18 @@ MAX_RETRY_SECONDS = 900
 MAX_RETRY_EXPONENT = 8
 
 FORBIDDEN_DELIVERIES = (
-    'bot was blocked', 'bot was kicked', 'bot is not a member',
-    'user is deactivated', 'bot cannot send messages',
+    'bot was blocked',
+    'bot was kicked',
+    'bot is not a member',
+    'user is deactivated',
+    'bot cannot send messages',
 )
 INVALID_DELIVERIES = (
-    'chat not found', "can't parse entities", 'message is too long',
-    'message text is empty', 'not enough rights to send',
+    'chat not found',
+    "can't parse entities",
+    'message is too long',
+    'message text is empty',
+    'not enough rights to send',
 )
 
 # Gift-chat steps are persisted in SQLite.
@@ -349,9 +355,7 @@ class CelebrationScheduler:
             )
 
         if not changed:
-            raise TelegramOperationRejected(
-                'gift-chat membership change failed'
-            )
+            raise TelegramOperationRejected('gift-chat membership change failed')
 
     def _membership_notice(self, pending: PendingOperation) -> ScheduledMessage:
         operation = pending.operation

@@ -17,9 +17,7 @@ class LifecycleTests(unittest.TestCase):
         self.path = str(Path(directory) / 'state.db')
         self.enterContext(patch.object(main, 'SCHEDULER_DATA_FILE', self.path))
         self.bot = self.enterContext(patch.object(main, 'bot'))
-        self.scheduler = self.enterContext(
-            patch.object(main, 'CelebrationScheduler')
-        )
+        self.scheduler = self.enterContext(patch.object(main, 'CelebrationScheduler'))
         self.enterContext(patch('builtins.print'))
 
     def test_entry_point_runs_polling_and_worker(self) -> None:
@@ -44,7 +42,9 @@ class LifecycleTests(unittest.TestCase):
             patch.object(main, 'create_timer', return_value=timer),
             patch.object(timer, 'close', wraps=timer.close) as close_timer,
             patch.object(
-                main.SchedulerState, 'close', autospec=True,
+                main.SchedulerState,
+                'close',
+                autospec=True,
                 side_effect=main.SchedulerState.close,
             ) as close_state,
             patch.object(main, 'interrupt_main'),

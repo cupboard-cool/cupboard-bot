@@ -63,9 +63,7 @@ def plan_celebrations(state: SchedulerState, now: datetime) -> float:
     birthdays: dict[str, int] = _load_calendar(BIRTHDAYS_DATA_FILE)
     timezones: dict[str, list[int]] = _load_calendar(TIMEZONES_DATA_FILE)
 
-    birthday_jobs = birthday_operations(
-        birthdays, start, next_check, GIFT_PREP_DAYS
-    )
+    birthday_jobs = birthday_operations(birthdays, start, next_check, GIFT_PREP_DAYS)
     new_year_jobs = new_year_operations(
         timezones, start, next_check + NEW_YEAR_LOOKAHEAD
     )
@@ -159,7 +157,9 @@ def _birthday_jobs_for_year(
         )
 
     if start <= greeting_at < end:
-        yield make_job('birthday', greeting_at, expires=greeting_at + (DAY * BIRTHDAY_EXPIRY_DAYS))
+        yield make_job(
+            'birthday', greeting_at, expires=greeting_at + (DAY * BIRTHDAY_EXPIRY_DAYS)
+        )
 
     ban_at = greeting_at - prep_window
     plan_ban = prep_window.days > 0 and ban_at < end and start < greeting_at
@@ -172,9 +172,7 @@ def _birthday_jobs_for_year(
         yield make_job('gift_unban', unban_at, expires=expiry)
 
 
-def _unban_expiry(
-    born: date, unban_at: datetime, prep_window: timedelta
-) -> datetime:
+def _unban_expiry(born: date, unban_at: datetime, prep_window: timedelta) -> datetime:
     next_birthday = anniversary(born, (unban_at - DAY).year + 1)
     next_ban = datetime.combine(next_birthday, DAILY_TIME) - prep_window
     return max(unban_at + DAY, next_ban)
@@ -203,15 +201,17 @@ def recover_unbans(state: SchedulerState, now: float) -> None:
                 born = date(birth_year, 2, 29)
         expiry = _unban_expiry(born, due, timedelta(days=GIFT_PREP_DAYS))
         if expiry.timestamp() > now:
-            missing.append(Operation(
-                key=f'gift_unban:{ban.occasion}:{ban.user_ids[0]}',
-                kind='gift_unban',
-                due_at=due.timestamp(),
-                user_ids=ban.user_ids,
-                occasion=ban.occasion,
-                age=ban.age,
-                expires_at=expiry.timestamp(),
-            ))
+            missing.append(
+                Operation(
+                    key=f'gift_unban:{ban.occasion}:{ban.user_ids[0]}',
+                    kind='gift_unban',
+                    due_at=due.timestamp(),
+                    user_ids=ban.user_ids,
+                    occasion=ban.occasion,
+                    age=ban.age,
+                    expires_at=expiry.timestamp(),
+                )
+            )
     if missing:
         state.save_plan(missing)
 
@@ -235,7 +235,10 @@ def new_year_operations(
                 recipients.append(user_id)
             else:
                 logger.warning(
-                    '%s: invalid user ID at %s[%d]', TIMEZONES_DATA_FILE, zone_name, index
+                    '%s: invalid user ID at %s[%d]',
+                    TIMEZONES_DATA_FILE,
+                    zone_name,
+                    index,
                 )
         if not recipients:
             continue
@@ -255,7 +258,7 @@ def new_year_operations(
                     due_at=due.timestamp(),
                     user_ids=tuple(recipients),
                     occasion=occasion,
-                    expires_at=(due + DAY).timestamp()
+                    expires_at=(due + DAY).timestamp(),
                 )
 
 

@@ -40,8 +40,7 @@ def scheduler_lock(path: str) -> Generator[None, None, None]:
                 fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as error:
             raise RuntimeError(
-                f'Cannot lock {lock_path}. '
-                'Use one bot process per scheduler database.'
+                f'Cannot lock {lock_path}. Use one bot process per scheduler database.'
             ) from error
         yield
 
