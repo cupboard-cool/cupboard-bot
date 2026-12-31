@@ -9,8 +9,10 @@ from telethon.sessions import StringSession
 from telethon.sync import TelegramClient
 
 ROOT = Path(__file__).resolve().parents[1]
-ENV = ROOT / ".env.e2e"
 PRIVATE = ROOT / ".e2e"
+ENV = ROOT / ".env.e2e"
+if not ENV.is_file() and (PRIVATE / ".env.e2e").is_file():
+    ENV = PRIVATE / ".env.e2e"
 SESSION = PRIVATE / "observer.session"
 
 
@@ -25,7 +27,7 @@ def check(condition, message):
 
 def settings():
     check(not os.getenv("CI"), "Live E2E is local only.")
-    check(ENV.is_file(), "Copy .env.e2e.example to .env.e2e first.")
+    check(ENV.is_file(), "Copy .env.e2e.example to .env.e2e (Docker: .e2e/.env.e2e).")
     return dotenv_values(ENV, interpolate=False)
 
 

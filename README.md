@@ -137,8 +137,32 @@ and simulated Telegram responses.
 
 ### Local Telegram E2E tests
 
-These are opt-in tests outside the normal unit suite, Git hooks and CI. From the repository
-root in an activated virtual environment, rehearse the calendar scenarios without credentials:
+CI builds a separate Linux AMD64 E2E image from the production image tested in the same run.
+It runs all 17 scheduler scenarios offline with networking disabled. Live Telegram tests run
+locally only. The E2E job runs independently of production publishing, so a failed E2E run
+can leave the `e2e` tag behind `latest`.
+
+After both production publishing and the offline checks succeed on a push to `main`, CI publishes
+`ghcr.io/cupboard-cool/cupboard-bot:e2e-sha-<first seven commit characters>` and updates
+`:e2e` for the current tip. Only the E2E images include the test runner and Telethon.
+
+#### Run with Docker
+
+From the project directory, pull the E2E image and run the offline suite without credentials.
+
+```sh
+docker compose -f compose.e2e.yaml pull e2e
+docker compose -f compose.e2e.yaml run --rm e2e
+```
+
+For a particular build, set `E2E_IMAGE` in your shell or Compose project `.env` to the full
+image name including the commit tag. To test local changes before publishing, run
+`docker compose -f compose.e2e.yaml build local` and set `E2E_IMAGE=cupboard-bot:e2e-local`
+for all subsequent commands. In PowerShell, use `$env:E2E_IMAGE = 'cupboard-bot:e2e-local'`.
+
+#### Run with Python
+
+From the repository root in an activated virtual environment, run the same offline scenarios.
 
 ```sh
 python -m pip install -r requirements-e2e.txt
@@ -157,7 +181,12 @@ the database and scheduler, including a stop between greeting and cake. It doesn
    Make the test bot an admin in both groups with permission to restrict members in the gift group.
    Stop any other instance of the test bot and disable its webhook. The conversation test consumes
    its pending updates. Use only disposable test chats and accounts.
-2. Copy [`.env.e2e.example`](.env.e2e.example) to `.env.e2e`. Enter the bot token, expected
+2. Copy [`.env.e2e.example`](.env.e2e.example) to `.env.e2e` for Python, or create the `.e2e`
+   directory and copy the template to `.e2e/.env.e2e` for Docker. If you already have a
+   project-root `.env.e2e`, move it into `.e2e/` to share
+   it with Docker. Python looks in the project root first, then in `.e2e/`. On Linux, set
+   `BOT_UID` and `BOT_GID` to your IDs so the container can write the mounted directory.
+   Enter the bot token, expected
    bot ID (numeric token prefix), both negative supergroup IDs and the regular test user's ID.
    Enter the observer application's API ID and hash from [Telegram](https://my.telegram.org).
    The runner reads this file directly, independently of production settings.
@@ -168,6 +197,14 @@ the database and scheduler, including a stop between greeting and cake. It doesn
    - `python -m e2e.setup` saves `.e2e/observer.session`. Leave `E2E_OBSERVER_SESSION` blank.
    - `python -m e2e.setup --string` writes `E2E_OBSERVER_SESSION` to `.env.e2e` without printing it.
      A populated string takes precedence over a file session.
+
+For Docker, use the interactive setup service in place of the Python command. Choose one line.
+The host directory `.e2e/` stores both the updated settings and any session file across runs.
+
+```sh
+docker compose -f compose.e2e.yaml run --rm setup
+docker compose -f compose.e2e.yaml run --rm setup --string
+```
 
 #### Run live
 
@@ -190,11 +227,10 @@ invite them back. Use an observer with invite rights and a test user who accepts
 Telegram may remove the user's prior messages. If interrupted or blocked by privacy settings,
 check the ban list and rejoin manually before retrying.
 
-After local authentication, you can run the same suite in a disposable container built on the
-production image. The test image adds Telethon and the runner. Session files are mounted at
-runtime. On Linux, set `BOT_UID` and `BOT_GID` to match the owner of the local test files.
+The Docker `live` service supplies `--live` and mounts the observer settings and session.
+Use the same scenario and membership flags as with Python.
 
 ```sh
-docker compose -p cupboard-e2e -f compose.e2e.yaml build e2e
-docker compose -p cupboard-e2e -f compose.e2e.yaml run --rm e2e --live --scenario birthday
+docker compose -f compose.e2e.yaml run --rm live --scenario birthday
+docker compose -f compose.e2e.yaml run --rm live
 ```
