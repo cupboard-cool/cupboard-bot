@@ -137,13 +137,93 @@ jobs:
               python -m unittest discover -s tests -v
             '
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name == 'push' || github.event_name == 'release'
         with:
           name: tested-image
           path: /tmp/bot.tar
           compression-level: 0
           retention-days: 1
           if-no-files-found: error
+
+  e2e:
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tested-image
+          path: /tmp
+      - name: Prepare the tested production image as a BuildKit context
+        id: parent
+        run: |
+          docker compose -f compose.e2e.yaml --profile '*' config --quiet
+          mkdir /tmp/production
+          tar -xf /tmp/bot.tar -C /tmp/production
+          digest=$(jq -er '.manifests[0].digest' /tmp/production/index.json)
+          echo "context=oci-layout:///tmp/production@$digest" >> "$GITHUB_OUTPUT"
+          echo "version=e2e-sha-${GITHUB_SHA:0:7}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          file: e2e/Dockerfile
+          build-contexts: production=${{ steps.parent.outputs.context }}
+          platforms: linux/amd64
+          outputs: type=oci,dest=/tmp/e2e.tar
+          cache-from: type=gha,scope=e2e
+          cache-to: type=gha,scope=e2e,mode=max
+          provenance: mode=max
+          sbom: true
+          labels: |
+            org.opencontainers.image.title=Cupboard Bot E2E
+            org.opencontainers.image.version=${{ steps.parent.outputs.version }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+      - name: Run offline scheduler scenarios
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y skopeo
+          skopeo copy oci-archive:/tmp/e2e.tar docker-daemon:cupboard-bot:e2e-ci
+          docker run --rm --network none --read-only --tmpfs /tmp --cap-drop ALL \
+            --security-opt no-new-privileges -e CI=true cupboard-bot:e2e-ci
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'push'
+        with:
+          name: tested-e2e
+          path: /tmp/e2e.tar
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  publish-e2e:
+    needs: [publish, e2e]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tested-e2e
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y skopeo
+      - name: Publish tested E2E image and attestations
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          image="ghcr.io/$GITHUB_REPOSITORY"
+          echo "$GH_TOKEN" | skopeo login --username "$GITHUB_ACTOR" --password-stdin ghcr.io
+          skopeo copy --all --preserve-digests oci-archive:e2e.tar "docker://$image:e2e-sha-${GITHUB_SHA:0:7}"
+          head_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [[ "$head_sha" == "$GITHUB_SHA" ]]; then
+            skopeo copy --all --preserve-digests oci-archive:e2e.tar "docker://$image:e2e"
+          fi
 
   publish:
     needs: [quality, tests, image]

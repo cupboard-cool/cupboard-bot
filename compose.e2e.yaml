@@ -1,0 +1,47 @@
+name: cupboard-e2e
+
+x-runner: &runner
+  image: ${E2E_IMAGE:-ghcr.io/cupboard-cool/cupboard-bot:e2e}
+  user: "${BOT_UID:-10001}:${BOT_GID:-10001}"
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
+x-telegram: &telegram
+  <<: *runner
+  profiles: [telegram]
+  volumes:
+    - ./.e2e:/app/.e2e
+
+services:
+  e2e:
+    <<: *runner
+    network_mode: none
+
+  setup:
+    <<: *telegram
+    entrypoint: ["python", "-m", "e2e.setup"]
+    stdin_open: true
+    tty: true
+
+  live:
+    <<: *telegram
+    entrypoint: ["python", "-m", "e2e.runner", "--live"]
+
+  production:
+    profiles: [build]
+    build:
+      context: .
+      target: run
+    command: ["python", "--version"]
+
+  local:
+    profiles: [build]
+    image: cupboard-bot:e2e-local
+    build:
+      context: .
+      dockerfile: e2e/Dockerfile
+      additional_contexts:
+        production: service:production
+    network_mode: none

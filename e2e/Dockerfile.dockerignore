@@ -1,0 +1,4 @@
+**
+!requirements.txt
+!requirements-e2e.txt
+!e2e/*.py

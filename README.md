@@ -134,3 +134,87 @@ the tests on Linux and Windows and checks the production image before publishing
 
 Run `python -m unittest discover -s tests -v` with the project requirements installed. The tests use temporary state
 and simulated Telegram responses.
+
+### Local Telegram E2E tests
+
+Choose Docker or Python and run the commands from the project root. Offline tests simulate
+dates and Telegram responses. They run in CI and need no credentials.
+
+#### Docker
+
+Pull the published image.
+
+```sh
+docker compose -f compose.e2e.yaml pull e2e
+```
+
+For local changes, set `E2E_IMAGE=cupboard-bot:e2e-local` in the project `.env` and build locally instead.
+
+```sh
+docker compose -f compose.e2e.yaml build local
+```
+
+Run offline.
+
+```sh
+docker compose -f compose.e2e.yaml run --rm e2e
+```
+
+After [live setup](#live-setup), sign in once.
+
+```sh
+docker compose -f compose.e2e.yaml run --rm setup
+```
+
+Run live.
+
+```sh
+docker compose -f compose.e2e.yaml run --rm live
+```
+
+#### Python
+
+Install the dependencies in your activated virtual environment.
+
+```sh
+python -m pip install -r requirements-e2e.txt
+```
+
+Run offline.
+
+```sh
+python -m e2e.runner
+```
+
+After [live setup](#live-setup), sign in once.
+
+```sh
+python -m e2e.setup
+```
+
+Run live.
+
+```sh
+python -m e2e.runner --live
+```
+
+#### Live setup
+
+Live tests run locally and send real Telegram messages. Follow these steps for either setup.
+
+1. Create a test bot with [BotFather](https://t.me/BotFather) and two private supergroups
+   (main and gift). Make the bot an admin in both and allow it to restrict members in the gift group.
+   Stop other instances of the test bot and disable its webhook.
+2. Use two Telegram accounts. The observer checks messages. The test user receives greetings.
+   Both must join both groups and start the bot privately. Keep the test user a regular member.
+3. Create `.e2e/` and copy [`.env.e2e.example`](.env.e2e.example) to `.e2e/.env.e2e`.
+   Fill in the bot token, bot ID (digits before the colon), both negative group IDs,
+   test user ID, and the observer's [Telegram API ID and hash](https://my.telegram.org).
+
+Sign in with the observer account. Setup fills in `E2E_OBSERVER_ID` and saves `.e2e/observer.session`.
+Append `--string` to the setup command to save the session in `.env.e2e` instead.
+Append `--scenario birthday` to the live command to test a single scenario.
+
+The optional `--allow-membership` flag **temporarily bans the test user** from the gift group.
+Give the observer invite rights so it can add the user back. Telegram may delete the user's
+earlier messages.
