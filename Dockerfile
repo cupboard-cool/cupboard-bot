@@ -27,6 +27,6 @@ RUN --mount=type=cache,target=/root/.cache/pip \
 
 USER appuser
 
-COPY cupboard-bot/ ./cupboard-bot/
+COPY . .
 
 CMD [ "python", "cupboard-bot" ]
