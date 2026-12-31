@@ -69,6 +69,32 @@ docker compose up -d
 Publishing an image never triggers deployment. Keep only one instance running against the same bot
 token and data directory. To switch versions, change `BOT_VERSION` and repeat the two commands.
 
+## Environment variables (configuration)
+
+`BOT_TOKEN` - a Telegram bot token.
+
+`MAIN_CHAT_ID` - an ID of a main chat, the bot will send greetings there.
+
+`GIFT_CHAT_ID` - an ID of a chat where users discuss gifts for upcoming birthdays. The user who has a birthday soon will
+be banned from this chat.
+
+`FOLLOWERS_DATA_FILE` - a path to a `.json` file with followers' data. Default: `/data/followers.json`.
+
+`BIRTHDAYS_DATA_FILE` - a path to a `.json` file with birthdays data, in the format `"iso_date": user_id`.
+Default: `/data/birthdays.json`.
+
+`TIMEZONES_DATA_FILE` - a path to a `.json` file mapping IANA time zone names to Telegram user ID lists, for
+example `{"Europe/Warsaw": [123], "Asia/Kathmandu": [456]}`. Default: `/data/timezones.json`.
+
+`SCHEDULER_DATA_FILE` - the SQLite database for calendar and delivery progress. The bot creates it and its lock file
+in the configured directory. Default: `/data/scheduler.sqlite3`.
+
+`GIFT_PREP_DAYS` - a number of days users in the gift chat have to make a present. The user who has a birthday in
+`GIFT_PREP_DAYS` days or less will be banned. Default: `3`.
+
+The bot reads calendar files at startup and at the daily check. A missing calendar file is treated as an empty
+calendar. Invalid individual dates, user IDs and time zones are logged and skipped. Changes apply when the bot plans new jobs. Existing jobs keep their saved recipients and deadlines.
+
 ## Development
 
 Use Git and Python 3.15 to match the production image. From the repository root, create a virtual
@@ -104,33 +130,7 @@ pre-commit run --hook-stage pre-push --all-files
 [CI](.github/workflows/ci.yml) requires Ruff lint, formatting, and Pyright to pass. It also runs
 the tests on Linux and Windows and checks the production image before publishing.
 
-## Environment variables (configuration)
-
-`BOT_TOKEN` - a Telegram bot token.
-
-`MAIN_CHAT_ID` - an ID of a main chat, the bot will send greetings there.
-
-`GIFT_CHAT_ID` - an ID of a chat where users discuss gifts for upcoming birthdays. The user who has a birthday soon will
-be banned from this chat.
-
-`FOLLOWERS_DATA_FILE` - a path to a `.json` file with followers' data. Default: `/data/followers.json`.
-
-`BIRTHDAYS_DATA_FILE` - a path to a `.json` file with birthdays data, in the format `"iso_date": user_id`.
-Default: `/data/birthdays.json`.
-
-`TIMEZONES_DATA_FILE` - a path to a `.json` file mapping IANA time zone names to Telegram user ID lists, for
-example `{"Europe/Warsaw": [123], "Asia/Kathmandu": [456]}`. Default: `/data/timezones.json`.
-
-`SCHEDULER_DATA_FILE` - the SQLite database for calendar and delivery progress. The bot creates it and its lock file
-in the configured directory. Default: `/data/scheduler.sqlite3`.
-
-`GIFT_PREP_DAYS` - a number of days users in the gift chat have to make a present. The user who has a birthday in
-`GIFT_PREP_DAYS` days or less will be banned. Default: `3`.
-
-The bot reads calendar files at startup and at the daily check. A missing calendar file is treated as an empty
-calendar. Invalid individual dates, user IDs and time zones are logged and skipped. Changes apply when the bot plans new jobs. Existing jobs keep their saved recipients and deadlines.
-
-## Tests
+### Tests
 
 Run `python -m unittest discover -s tests -v` with the project requirements installed. The tests use temporary state
 and simulated Telegram responses.
