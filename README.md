@@ -98,7 +98,7 @@ calendar. Invalid individual dates, user IDs and time zones are logged and skipp
 ## Development
 
 Use Git and Python 3.15 to match the production image. From the repository root, create a virtual
-environment with `python -m venv .venv`. Activate it in each shell where you run Git or the checks.
+environment with `python -m venv .venv`. Activate it for setup and manual checks.
 
 - Windows PowerShell — `.\.venv\Scripts\Activate.ps1`
 - Linux or macOS — `source .venv/bin/activate`
@@ -110,8 +110,9 @@ python -m pip install -r requirements-dev.txt
 pre-commit install
 ```
 
-The hooks use tools from the active environment. Run the install commands again after recreating
-the environment. Tests use temporary state and simulated Telegram responses, so you can run them
+Git hooks use the tools in the project's `.venv` automatically. You can commit and push without
+activating it as long as `python` is on your PATH. Repeat the installation after recreating
+`.venv`. Tests use temporary state and simulated Telegram responses, so you can run them
 without a bot token, calendar files, or Docker.
 
 - **Before commit**, the hooks trim trailing whitespace, fix final newlines, validate YAML, and

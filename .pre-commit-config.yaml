@@ -7,54 +7,54 @@ repos:
       - id: trailing-whitespace
         name: Trim trailing whitespace
         language: unsupported
-        entry: trailing-whitespace-fixer
+        entry: python scripts/run_hook.py trailing-whitespace-fixer
         types: [text]
       - id: end-of-file
         name: Ensure a final newline
         language: unsupported
-        entry: end-of-file-fixer
+        entry: python scripts/run_hook.py end-of-file-fixer
         types: [text]
       - id: check-yaml
         name: Validate YAML
         language: unsupported
-        entry: check-yaml
+        entry: python scripts/run_hook.py check-yaml
         types: [yaml]
       - id: ruff-fix
         name: Apply safe Ruff fixes
         language: unsupported
-        entry: ruff check --config pyproject.toml --fix --no-unsafe-fixes
+        entry: python scripts/run_hook.py ruff check --config pyproject.toml --fix --no-unsafe-fixes
         types: [python]
       - id: ruff-format
         name: Format Python
         language: unsupported
-        entry: ruff format --config pyproject.toml
+        entry: python scripts/run_hook.py ruff format --config pyproject.toml
         types: [python]
 
       - id: lint
         name: Check Python lint
         language: unsupported
-        entry: ruff check --config pyproject.toml cupboard-bot tests
+        entry: python scripts/run_hook.py ruff check --config pyproject.toml cupboard-bot tests
         stages: [pre-push]
         pass_filenames: false
         always_run: true
       - id: format
         name: Check Python formatting
         language: unsupported
-        entry: ruff format --config pyproject.toml --check cupboard-bot tests
+        entry: python scripts/run_hook.py ruff format --config pyproject.toml --check cupboard-bot tests
         stages: [pre-push]
         pass_filenames: false
         always_run: true
       - id: pyright
         name: Check Python types
         language: unsupported
-        entry: pyright
+        entry: python scripts/run_hook.py pyright
         stages: [pre-push]
         pass_filenames: false
         always_run: true
       - id: actionlint
         name: Validate GitHub Actions
         language: unsupported
-        entry: actionlint
+        entry: python scripts/run_hook.py actionlint
         files: ^\.github/workflows/.*\.ya?ml$
         stages: [pre-push]
         pass_filenames: false
@@ -62,7 +62,7 @@ repos:
       - id: unittest
         name: Run unit tests
         language: unsupported
-        entry: python -m unittest discover -s tests -v
+        entry: python scripts/run_hook.py python -m unittest discover -s tests -v
         stages: [pre-push]
         pass_filenames: false
         always_run: true
