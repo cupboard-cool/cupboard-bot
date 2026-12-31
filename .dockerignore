@@ -1,7 +1,5 @@
 **
 !Dockerfile
 !requirements.txt
-!cupboard-bot/
-cupboard-bot/**
-!cupboard-bot/*.py
-!cupboard-bot/*.sql
+!cupboard-bot/**/*.py
+!cupboard-bot/**/*.sql
