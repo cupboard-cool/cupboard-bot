@@ -6,10 +6,8 @@ from scheduler_state import ScheduledMessage
 
 def greeting_messages(mentions: list[str]) -> tuple[ScheduledMessage, ...]:
     """Return the greeting and emoji in send order."""
-    if not mentions:
-        return ()
-
-    message = f"С НОВЫМ ГОДОМ, {', '.join(mentions)}!"
+    recipients = f", {', '.join(mentions)}" if mentions else ""
+    message = f"С НОВЫМ ГОДОМ{recipients}!"
     return (
         ScheduledMessage(MAIN_CHAT_ID, message, "HTML"),
         ScheduledMessage(MAIN_CHAT_ID, "\U0001f389"),

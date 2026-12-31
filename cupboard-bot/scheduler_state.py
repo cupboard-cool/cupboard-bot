@@ -209,6 +209,24 @@ class SchedulerState:
         )
         return dict(rows)
 
+    def recover_empty_new_year_jobs(self, now: float) -> None:
+        """Older versions completed jobs without sending when no names resolved."""
+        with self.db:
+            result = self.db.execute(
+                """
+                UPDATE operations
+                SET completed = 0, messages = NULL, ready_at = due - ?
+                WHERE kind = 'new_year' AND completed = 1 AND step = 0
+                    AND messages = '[]' AND failure_reason IS NULL
+                    AND COALESCE(expires, due + 86400) > ?
+                """,
+                (NEW_YEAR_PREP_SECONDS, now),
+            )
+        if result.rowcount:
+            logger.warning(
+                'Requeued unsent New Year greetings (count=%d)', result.rowcount
+            )
+
     def bans_without_unban(self) -> list[Operation]:
         rows = self.db.execute(
             """
