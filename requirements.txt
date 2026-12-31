@@ -2,7 +2,7 @@ certifi==2026.11.20
 charset-normalizer==3.5.3
 idna==3.21
 kaomoji==0.1.0
-pyTelegramBotAPI==4.38.0
+pyTelegramBotAPI==4.38.1
 python-dotenv==1.2.4
 pytz==2026.6
 requests==2.34.2
