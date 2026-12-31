@@ -6,4 +6,4 @@ pyTelegramBotAPI==4.38.0
 python-dotenv==1.2.4
 pytz==2026.6
 requests==2.34.2
-urllib3==2.8.0
+urllib3==2.8.1
