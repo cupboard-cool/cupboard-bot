@@ -141,6 +141,7 @@ class SchedulerTests(unittest.TestCase):
             return True
 
         self.bot.get_chat.side_effect = lookup
+        self.bot.get_chat_member.return_value = Mock(status='left')
         self.bot.send_message.side_effect = send
         self.run_through(due + 5)
         self.assertEqual(self.deadlines[:3], [due - 60, due, due + 3])
@@ -968,14 +969,134 @@ class SchedulerTests(unittest.TestCase):
             assert pending is not None
             self.assertIsNone(pending.messages)
 
-    def test_new_year_with_all_missing_users_completes_without_sending(self) -> None:
+    def test_new_year_looks_up_missing_private_chats_in_main_group(self) -> None:
+        self.save(
+            Operation('new_year:2027:zone', 'new_year', self.start, (6, 7, 8), OCCASION)
+        )
+        self.bot.get_chat.side_effect = [
+            ApiTelegramException(
+                'getChat',
+                Mock(),
+                {'error_code': 400, 'description': 'Bad Request: chat not found'},
+            ),
+            Mock(username='friend'),
+            ApiTelegramException(
+                'getChat', Mock(), {'error_code': 403, 'description': 'Forbidden'}
+            ),
+        ]
+        self.bot.get_chat_member.side_effect = [
+            Mock(status='member', user=Mock(username=None, first_name='A & B')),
+            Mock(status='administrator', user=Mock(username='other')),
+        ]
+        self.run_through(self.start + 3)
+
+        self.assertEqual(
+            self.bot.get_chat_member.call_args_list,
+            [call(MAIN_CHAT_ID, 6), call(MAIN_CHAT_ID, 8)],
+        )
+        greeting, emoji = self.bot.send_message.call_args_list
+        self.assertEqual(
+            greeting.args,
+            (
+                MAIN_CHAT_ID,
+                'С НОВЫМ ГОДОМ, <a href="tg://user?id=6">A &amp; B</a>, @friend, @other!',
+            ),
+        )
+        self.assertEqual(greeting.kwargs['parse_mode'], 'HTML')
+        self.assertEqual(emoji.args, (MAIN_CHAT_ID, '🎉'))
+
+    def test_new_year_bad_user_does_not_block_other_recipients(self) -> None:
+        self.save(
+            Operation('new_year:2027:zone', 'new_year', self.start, (6, 7), OCCASION)
+        )
+        self.bot.get_chat.side_effect = [
+            ApiTelegramException(
+                'getChat',
+                Mock(),
+                {'error_code': 400, 'description': 'Bad Request: USER_ID_INVALID'},
+            ),
+            Mock(username='friend'),
+        ]
+        self.bot.get_chat_member.side_effect = ApiTelegramException(
+            'getChatMember',
+            Mock(),
+            {'error_code': 400, 'description': 'Bad Request: user not found'},
+        )
+        self.run_through(self.start + 3)
+        greeting, emoji = self.bot.send_message.call_args_list
+        self.assertEqual(greeting.args, (MAIN_CHAT_ID, 'С НОВЫМ ГОДОМ, @friend!'))
+        self.assertEqual(emoji.args, (MAIN_CHAT_ID, '🎉'))
+
+    def test_new_year_with_all_missing_users_sends_plain_greeting_once(self) -> None:
         self.save(
             Operation('new_year:2027:zone', 'new_year', self.start, (6, 7), OCCASION)
         )
         self.bot.get_chat.side_effect = ApiTelegramException(
             'getChat', Mock(), {'error_code': 403, 'description': 'Forbidden'}
         )
+        self.bot.get_chat_member.side_effect = ApiTelegramException(
+            'getChatMember', Mock(), {'error_code': 403, 'description': 'Forbidden'}
+        )
         self.run_through(self.start)
-        self.bot.send_message.assert_not_called()
+        self.run_through(self.start + 3)
+        self.run_through(self.start + 60)
+        greeting, emoji = self.bot.send_message.call_args_list
+        self.assertEqual(greeting.args, (MAIN_CHAT_ID, 'С НОВЫМ ГОДОМ!'))
+        self.assertEqual(emoji.args, (MAIN_CHAT_ID, '🎉'))
         with SchedulerState(self.path) as state:
             self.assertIsNone(state.next_operation())
+
+    def test_new_year_member_rate_limit_retries_after_restart(self) -> None:
+        self.save(Operation('new_year:zone', 'new_year', self.start, (7,), OCCASION))
+        self.bot.get_chat.side_effect = ApiTelegramException(
+            'getChat',
+            Mock(),
+            {'error_code': 400, 'description': 'Bad Request: chat not found'},
+        )
+        self.bot.get_chat_member.side_effect = [
+            ApiTelegramException(
+                'getChatMember',
+                Mock(),
+                {
+                    'error_code': 429,
+                    'description': 'Too Many Requests',
+                    'parameters': {'retry_after': 30},
+                },
+            ),
+            Mock(status='member', user=Mock(username='friend')),
+        ]
+        self.run_through(self.start + 29)
+        self.bot.send_message.assert_not_called()
+        self.run_through(self.start + 30)
+        self.assertEqual(
+            self.bot.send_message.call_args.args,
+            (MAIN_CHAT_ID, 'С НОВЫМ ГОДОМ, @friend!'),
+        )
+
+    def test_restart_recovers_only_unexpired_empty_new_year_jobs(self) -> None:
+        self.save(
+            Operation(
+                'missed',
+                'new_year',
+                self.start - 60,
+                (7,),
+                OCCASION,
+                expires_at=self.start - 60 + DAY_SECONDS,
+            ),
+            Operation('expired', 'new_year', self.start - DAY_SECONDS, (8,), OCCASION),
+            Operation('sent', 'new_year', self.start - 120, (9,), OCCASION),
+        )
+        with SchedulerState(self.path) as state:
+            state.prepare_messages('missed', ())
+            state.prepare_messages('expired', ())
+            state.prepare_messages('sent', (ScheduledMessage(MAIN_CHAT_ID, 'sent'),))
+            state.checkpoint('sent', 1, complete=True)
+
+        with self.assertLogs('scheduler_state', level='WARNING') as logs:
+            self.run_through(self.start + 10)
+        self.assertIn('Requeued unsent New Year greetings (count=1)', logs.output[0])
+        self.run_through(self.start + 60)
+        self.bot.get_chat.assert_called_once_with(7)
+        greeting, emoji = self.bot.send_message.call_args_list
+        self.assertEqual(greeting.args, (MAIN_CHAT_ID, 'С НОВЫМ ГОДОМ, @friend!'))
+        self.assertEqual(emoji.args, (MAIN_CHAT_ID, '🎉'))

@@ -17,7 +17,7 @@ from celebration_schedule import (
     plan_celebrations,
     recover_unbans,
 )
-from config import GIFT_CHAT_ID
+from config import GIFT_CHAT_ID, MAIN_CHAT_ID
 from mentions import get_mention
 from scheduler_state import (
     Operation,
@@ -115,6 +115,7 @@ class CelebrationScheduler:
     ) -> None:
         """Plan or advance due work, then wait for a deadline or stop."""
         next_refresh_at = self.wall_clock()
+        self.state.recover_empty_new_year_jobs(next_refresh_at)
         recover_unbans(self.state, next_refresh_at)
         planning_failures = 0
         pending = self.state.next_operation()
@@ -290,19 +291,29 @@ class CelebrationScheduler:
         for user_id in operation.user_ids:
             if stopped():
                 return
-            mention = self._get_greeting_mention(user_id)
+            mention = self._get_greeting_mention(user_id, fallback_chat_id=MAIN_CHAT_ID)
             if mention is not None:
                 mentions.append(mention)
 
+        if len(mentions) < len(operation.user_ids):
+            logger.warning(
+                'Resolved %d of %d mentions for %s',
+                len(mentions),
+                len(operation.user_ids),
+                operation.key,
+            )
         messages = new_year.greeting_messages(mentions)
         self.state.prepare_messages(operation.key, messages)
 
-    def _get_greeting_mention(self, user_id: int) -> str | None:
+    def _get_greeting_mention(
+        self, user_id: int, *, fallback_chat_id: str | None = None
+    ) -> str | None:
         return get_mention(
             self.bot,
             user_id,
             retry_errors=True,
             parse_mode='HTML',
+            fallback_chat_id=fallback_chat_id,
         )
 
     def _advance_gift_change(self, pending: PendingOperation) -> None:
